@@ -1,0 +1,44 @@
+cff-version: 1.2.0
+title: "lid-cavity: Topological Flow Data Analysis for Lid-Driven Cavity Transient Flow Patterns"
+message: "If you use this software or dataset in academic work, please cite the accompanying paper below."
+type: software
+version: 0.3.0
+license: MIT
+repository-code: "https://github.com/shizuo-kaji/tfda-lid-cavity"
+url: "https://shizuo-kaji.github.io/tfda-lid-cavity/"
+authors:
+  - family-names: Sakajo
+    given-names: Takashi
+  - family-names: Matsumoto
+    given-names: Takeshi
+  - family-names: Kaji
+    given-names: Shizuo
+  - family-names: Yokoyama
+    given-names: Tomoo
+  - family-names: Uda
+    given-names: Tomoki
+keywords:
+  - topological data analysis
+  - topological flow data analysis
+  - streamline topology
+  - lid-driven cavity flow
+  - transition graph
+  - symbolic time series
+preferred-citation:
+  type: article
+  title: "Topological flow data analysis for transient flow patterns: a graph-based approach"
+  authors:
+    - family-names: Sakajo
+      given-names: Takashi
+    - family-names: Matsumoto
+      given-names: Takeshi
+    - family-names: Kaji
+      given-names: Shizuo
+    - family-names: Yokoyama
+      given-names: Tomoo
+    - family-names: Uda
+      given-names: Tomoki
+  year: 2025
+  journal: "arXiv preprint arXiv:2502.00664"
+  doi: "10.48550/arXiv.2502.00664"
+  url: "https://arxiv.org/abs/2502.00664"

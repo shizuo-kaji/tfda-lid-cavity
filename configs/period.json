@@ -1,0 +1,46 @@
+{
+  "kind": "period",
+  "inputs": [
+    {
+      "id": "Re14000",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re15000",
+      "path": "../../runs/protocol-graphs-20260929/15000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re15300",
+      "path": "../../runs/protocol-graphs-20260929/15300_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re15400",
+      "path": "../../runs/protocol-graphs-20260929/15400_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re15500",
+      "path": "../../runs/protocol-graphs-20260929/15500_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re16000",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    }
+  ],
+  "parameters": {
+    "window_samples": 5000,
+    "min_period": 2,
+    "max_period": 10
+  }
+}

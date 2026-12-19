@@ -1,0 +1,50 @@
+{
+  "kind": "numeric-ccm",
+  "inputs": [
+    {
+      "id": "Re14000",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "source": "energy",
+      "target": "enstrophy"
+    },
+    {
+      "id": "Re16000",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "source": "energy",
+      "target": "enstrophy"
+    }
+  ],
+  "parameters": {
+    "dimensions": [
+      2,
+      5,
+      10,
+      20,
+      30
+    ],
+    "delays": [
+      10,
+      30
+    ],
+    "tuning_horizon": 30,
+    "library_sizes": [
+      100,
+      400,
+      1000
+    ],
+    "samples": 100,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "horizons": [
+      -100,
+      -30,
+      0,
+      30,
+      100
+    ],
+    "exclusion_radius": 500
+  }
+}

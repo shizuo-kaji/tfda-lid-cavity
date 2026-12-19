@@ -1,0 +1,24 @@
+{
+  "kind": "harmonic-period",
+  "window": {
+    "start": 5000.01,
+    "end": 5200.01
+  },
+  "parameters": {
+    "state_column": "state",
+    "train_samples": 10000,
+    "harmonics": 6,
+    "sensitivity_harmonics": [3, 12],
+    "min_period": 2.0,
+    "max_period": 24.0,
+    "max_peaks": 5
+  },
+  "inputs": [
+    {"id": "Re14000", "reynolds": 14000, "path": "../../runs/protocol-graphs-20260929/14000_frames.csv"},
+    {"id": "Re15000", "reynolds": 15000, "path": "../../runs/protocol-graphs-20260929/15000_frames.csv"},
+    {"id": "Re15300", "reynolds": 15300, "path": "../../runs/protocol-graphs-20260929/15300_frames.csv"},
+    {"id": "Re15400", "reynolds": 15400, "path": "../../runs/protocol-graphs-20260929/15400_frames.csv"},
+    {"id": "Re15500", "reynolds": 15500, "path": "../../runs/protocol-graphs-20260929/15500_frames.csv"},
+    {"id": "Re16000", "reynolds": 16000, "path": "../../runs/protocol-graphs-20260929/16000_frames.csv"}
+  ]
+}

@@ -1,0 +1,567 @@
+{
+  "kind": "sensitivity",
+  "window_time": 50,
+  "metadata_note": "baseline grid/dt/threshold follow manuscript and file names; initial condition not verified from solver logs",
+  "cases": [
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_baseline",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_baseline",
+      "path": "../../runs/protocol-graphs-20260929/15000_frames.csv",
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_baseline",
+      "path": "../../runs/protocol-graphs-20260929/15300_frames.csv",
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_baseline",
+      "path": "../../runs/protocol-graphs-20260929/15400_frames.csv",
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_baseline",
+      "path": "../../runs/protocol-graphs-20260929/15500_frames.csv",
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_baseline",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_grid_points_129",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_grid_points_257",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_threshold_0p00025",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re14000_threshold_0p001",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re14000_sample_step_0p005",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re14000_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "reynolds": 14000,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re14000_initial_condition_alternative",
+      "path": null,
+      "reynolds": 14000
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_grid_points_129",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_grid_points_257",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_threshold_0p00025",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15000_threshold_0p001",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re15000_sample_step_0p005",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re15000_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/15000_frames.csv",
+      "reynolds": 15000,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re15000_initial_condition_alternative",
+      "path": null,
+      "reynolds": 15000
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_grid_points_129",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_grid_points_257",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_threshold_0p00025",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15300_threshold_0p001",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re15300_sample_step_0p005",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re15300_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/15300_frames.csv",
+      "reynolds": 15300,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re15300_initial_condition_alternative",
+      "path": null,
+      "reynolds": 15300
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_grid_points_129",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_grid_points_257",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_threshold_0p00025",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15400_threshold_0p001",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re15400_sample_step_0p005",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re15400_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/15400_frames.csv",
+      "reynolds": 15400,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re15400_initial_condition_alternative",
+      "path": null,
+      "reynolds": 15400
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_grid_points_129",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_grid_points_257",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_threshold_0p00025",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re15500_threshold_0p001",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re15500_sample_step_0p005",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re15500_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/15500_frames.csv",
+      "reynolds": 15500,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re15500_initial_condition_alternative",
+      "path": null,
+      "reynolds": 15500
+    },
+    {
+      "grid_points": 129,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_grid_points_129",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 257,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_grid_points_257",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.0005,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_solver_dt_0p0005",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.00025,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_threshold_0p00025",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.001,
+      "sample_step": 0.01,
+      "initial_condition": "unverified",
+      "id": "Re16000_threshold_0p001",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.005,
+      "initial_condition": "unverified",
+      "id": "Re16000_sample_step_0p005",
+      "path": null,
+      "reynolds": 16000
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.02,
+      "initial_condition": "unverified",
+      "id": "Re16000_sample_step_0p02",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "reynolds": 16000,
+      "stride": 2,
+      "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
+    },
+    {
+      "grid_points": 65,
+      "solver_dt": 0.001,
+      "threshold": 0.0005,
+      "sample_step": 0.01,
+      "initial_condition": "alternative",
+      "id": "Re16000_initial_condition_alternative",
+      "path": null,
+      "reynolds": 16000
+    }
+  ],
+  "growth_case_ids": [
+    "Re14000_baseline",
+    "Re15000_baseline",
+    "Re15300_baseline",
+    "Re15400_baseline",
+    "Re15500_baseline",
+    "Re16000_baseline"
+  ]
+}

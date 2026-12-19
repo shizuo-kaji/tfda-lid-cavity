@@ -1,0 +1,33 @@
+{
+  "kind": "te",
+  "inputs": [
+    {
+      "id": "Re14000",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re16000",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    }
+  ],
+  "both_directions": true,
+  "parameters": {
+    "histories": [
+      1,
+      2,
+      3
+    ],
+    "horizons": [
+      1,
+      10,
+      30
+    ],
+    "block_size": 1000,
+    "surrogates": 199,
+    "seed": 42
+  }
+}

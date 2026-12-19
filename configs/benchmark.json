@@ -1,0 +1,37 @@
+{
+  "kind": "benchmark",
+  "samples": 2400,
+  "data_seeds": [
+    11,
+    22,
+    33
+  ],
+  "parameters": {
+    "dimensions": [
+      1,
+      2,
+      3
+    ],
+    "delays": [
+      1
+    ],
+    "horizons": [
+      -1,
+      0,
+      1,
+      2
+    ],
+    "library_sizes": [
+      100,
+      400
+    ],
+    "neighbors": 20,
+    "prediction_stride": 5,
+    "tuning_horizon": 1,
+    "seeds": [
+      42
+    ],
+    "surrogates": 99,
+    "block_size": 50
+  }
+}

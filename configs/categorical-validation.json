@@ -1,0 +1,45 @@
+{
+  "kind": "categorical",
+  "purpose": "limited-grid implementation validation; not the full sensitivity study",
+  "inputs": [
+    {
+      "id": "Re14000",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re16000",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    }
+  ],
+  "both_directions": true,
+  "parameters": {
+    "dimensions": [
+      2,
+      3
+    ],
+    "delays": [
+      10
+    ],
+    "horizons": [
+      -30,
+      0,
+      30
+    ],
+    "library_sizes": [
+      100,
+      400
+    ],
+    "neighbors": 20,
+    "prediction_stride": 100,
+    "tuning_horizon": 30,
+    "seeds": [
+      42
+    ],
+    "surrogates": 99,
+    "block_size": 1000
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "kind": "benchmark",
+  "purpose": "finite smoke benchmark; not a calibrated false-positive study",
+  "samples": 1200,
+  "data_seeds": [
+    11
+  ],
+  "parameters": {
+    "dimensions": [
+      1,
+      2
+    ],
+    "delays": [
+      1
+    ],
+    "horizons": [
+      -1,
+      0,
+      1
+    ],
+    "library_sizes": [
+      60,
+      120
+    ],
+    "neighbors": 8,
+    "prediction_stride": 3,
+    "tuning_horizon": 1,
+    "seeds": [
+      42
+    ],
+    "surrogates": 19,
+    "block_size": 20
+  }
+}

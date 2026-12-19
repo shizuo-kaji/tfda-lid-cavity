@@ -1,0 +1,54 @@
+{
+  "kind": "categorical",
+  "inputs": [
+    {
+      "id": "Re14000",
+      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    },
+    {
+      "id": "Re16000",
+      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "source": "c0",
+      "target": "c1"
+    }
+  ],
+  "both_directions": true,
+  "parameters": {
+    "dimensions": [
+      2,
+      5,
+      10,
+      20,
+      30
+    ],
+    "delays": [
+      10,
+      30
+    ],
+    "horizons": [
+      -100,
+      -30,
+      0,
+      30,
+      100
+    ],
+    "library_sizes": [
+      100,
+      400,
+      1000,
+      2000
+    ],
+    "neighbors": 20,
+    "prediction_stride": 20,
+    "tuning_horizon": 30,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "surrogates": 199,
+    "block_size": 1000
+  }
+}

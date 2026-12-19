@@ -1,0 +1,14 @@
+{
+  "kind": "continuous-benchmark",
+  "data_seeds": [0, 1],
+  "parameters": {
+    "samples": 600,
+    "surrogates": 19,
+    "history": 2,
+    "delay": 1,
+    "horizon": 1,
+    "neighbors": 8,
+    "exclusion": 3,
+    "block_size": 50
+  }
+}
