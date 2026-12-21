@@ -10,7 +10,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.special import digamma
 
-from .validation import positive_int
+from .validation import positive_int, time_axis
 
 
 def conditional_information(x, y, z, *, neighbors=8, anchors=None, exclusion=0):
@@ -29,7 +29,9 @@ def conditional_information(x, y, z, *, neighbors=8, anchors=None, exclusion=0):
         raise ValueError("complete finite equally sized one/two-dimensional arrays required")
     if not n or any(a.shape[1] == 0 for a in arrays):
         raise ValueError("nonempty variables required")
-    anchors = np.arange(n) if anchors is None else np.asarray(anchors)
+    anchors = (
+        np.arange(n, dtype=np.float64) if anchors is None else np.asarray(anchors, dtype=np.float64)
+    )
     if anchors.shape != (n,) or not np.isfinite(anchors).all() or np.any(np.diff(anchors) <= 0):
         raise ValueError("strictly increasing original anchors required")
     left = np.searchsorted(anchors, anchors - exclusion, side="left")
@@ -118,17 +120,19 @@ def matched_clock_te(
     gap=970,
     seed=42,
     mask_columns=("c0", "c1"),
-    exact_max_blocks=4,
+    exact_max_blocks=5,
 ):
     """Evaluate categorical or continuous TE on a held-out split under a shared missing mask."""
     import pandas as pd
 
-    from .categorical import split_intervals
+    from .categorical import encode_labels, split_intervals
     from .information import _triples_te
     from .resampling import exact_block_permutations, exact_permutation_p, monte_carlo_p
 
     if kind not in {"categorical", "continuous"}:
         raise ValueError("kind must be 'categorical' or 'continuous'")
+    if "time" in frame:
+        time_axis(frame.time)
     intervals = split_intervals(len(frame), gap)
     train_slice = slice(*intervals[0])
     test_slice = slice(*intervals[2])
@@ -136,15 +140,20 @@ def matched_clock_te(
     for col in mask_columns:
         if col in frame:
             mask &= frame[col].notna().to_numpy()
-    x = frame[source_name].to_numpy(float, copy=True)
-    y = frame[target_name].to_numpy(float, copy=True)
     if kind == "continuous":
+        x = frame[source_name].to_numpy(float, copy=True)
+        y = frame[target_name].to_numpy(float, copy=True)
         for arr in (x, y):
             arr -= np.nanmean(arr[train_slice])
             arr /= np.nanstd(arr[train_slice])
         tie_noise = np.random.default_rng(518).normal(0.0, 1e-10, (2, len(frame)))
         x += tie_noise[0]
         y += tie_noise[1]
+    else:
+        x_codes = encode_labels(frame[source_name])
+        y_codes = encode_labels(frame[target_name])
+        x = np.where(x_codes >= 0, x_codes.astype(float), np.nan)
+        y = np.where(y_codes >= 0, y_codes.astype(float), np.nan)
     x[~mask] = np.nan
     y[~mask] = np.nan
     x_test, y_test = x[test_slice], y[test_slice]
@@ -190,6 +199,7 @@ def matched_clock_te(
             )
         null_df = pd.DataFrame(null_rows)
         p_val = exact_permutation_p(float(observed.te_bits.max()), null_df.max_te_bits)
+        min_p = 1.0 / len(perms)
         test_ref = f"exact_all_{len(perms)}_block_permutations"
     else:
         rng = np.random.default_rng(seed)
@@ -209,6 +219,7 @@ def matched_clock_te(
             )
         null_df = pd.DataFrame(null_rows)
         p_val = monte_carlo_p(float(observed.te_bits.max()), null_df.max_te_bits)
+        min_p = 1.0 / (surrogates + 1)
         test_ref = "monte_carlo_block_permutation"
 
     curve = observed.copy()
@@ -222,6 +233,7 @@ def matched_clock_te(
         "permutable_blocks": n_blocks,
         "max_te_bits": float(observed.te_bits.max()),
         "p_block_exchangeability": p_val,
+        "minimum_p": min_p,
         "test_reference": test_ref,
         "intervals": intervals,
         "gap_samples": gap,

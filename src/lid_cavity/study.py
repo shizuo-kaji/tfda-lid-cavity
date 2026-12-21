@@ -40,10 +40,13 @@ def read_spec(path):
     return spec
 
 
-def case_path(spec_path, case):
+def case_path(spec_path, case, frames_dir=None):
     if not case.get("path"):
         return None
-    return (Path(spec_path).parent / case["path"]).resolve()
+    raw = Path(case["path"])
+    if frames_dir is not None:
+        return (Path(frames_dir) / raw.name).resolve()
+    return (Path(spec_path).parent / raw).resolve()
 
 
 def output_prefix(out, identifier):
@@ -57,7 +60,7 @@ def save_tables(prefix, **tables):
         table.to_csv(f"{prefix}_{name}.csv", index=False)
 
 
-def run_study(spec_path, out):
+def run_study(spec_path, out, *, frames_dir=None):
     spec_path, out = Path(spec_path), Path(out)
     spec = read_spec(spec_path)
     kind = spec["kind"]
@@ -69,21 +72,23 @@ def run_study(spec_path, out):
     if kind == "ccm-benchmark":
         return run_ccm_benchmark(spec_path, out, spec)
     if kind == "sensitivity":
-        return run_sensitivity(spec_path, out, spec)
+        return run_sensitivity(spec_path, out, spec, frames_dir=frames_dir)
     if kind not in STUDY_KINDS:
         raise ValueError(f"unknown study kind: {kind}")
 
     cases = spec.get("inputs", [])
     if not cases or len({c["id"] for c in cases}) != len(cases):
         raise ValueError("unique nonempty input case ids required")
+    resolved_paths = []
     for case in cases:
         output_prefix(out, case["id"])
-    new_run(out)
-    inputs, summaries = [spec_path], []
-    for case in cases:
-        path = case_path(spec_path, case)
+        path = case_path(spec_path, case, frames_dir=frames_dir)
         if path is None or not path.is_file():
             raise ValueError(f"missing input for {case['id']}: {path}")
+        resolved_paths.append((case, path))
+    new_run(out)
+    inputs, summaries = [spec_path], []
+    for case, path in resolved_paths:
         inputs.append(path)
         frame = select_window(pd.read_csv(path), **spec.get("window", {}))
         prefix = output_prefix(out, case["id"])
@@ -100,6 +105,7 @@ def run_study(spec_path, out):
                 state_col = period_params.get("state_column", "state")
                 obs_col = period_params.get("observable", "energy")
                 full_curves = []
+                full_peaks = []
                 for m, col in [("recurrence", state_col), ("acf", obs_col), ("fft", obs_col)]:
                     c = period_curve(
                         frame[col].to_numpy(),
@@ -110,7 +116,7 @@ def run_study(spec_path, out):
                         categorical=m == "recurrence",
                     )
                     full_curves.append(c.assign(observable=col))
-                    _ = period_candidates(
+                    pk = period_candidates(
                         frame[col].to_numpy(),
                         frame.time,
                         method=m,
@@ -118,9 +124,17 @@ def run_study(spec_path, out):
                         max_period=hi,
                         categorical=m == "recurrence",
                     )
+                    full_peaks.append(pk.assign(observable=col))
                 tables["curves"] = pd.concat(full_curves, ignore_index=True)
+                tables["full_candidates"] = pd.concat(full_peaks, ignore_index=True)
             save_tables(prefix, **tables)
-            summaries.extend(summary.assign(case=case["id"]).to_dict("records"))
+            re_match = re.search(r"(\d+)", case["id"])
+            re_col = (
+                {"reynolds": int(case.get("reynolds", re_match.group(1)))}
+                if case.get("reynolds") or re_match
+                else {}
+            )
+            summaries.extend(summary.assign(case=case["id"], **re_col).to_dict("records"))
         elif kind == "harmonic-period":
             candidates, spectrum, row = harmonic_diagnostic_case(frame, **parameters)
             save_tables(prefix, candidates=candidates, indicator_spectrum=spectrum)
@@ -150,37 +164,44 @@ def run_study(spec_path, out):
                 directions.append((case["target"], case["source"]))
             for direction, (source, target) in enumerate(directions):
                 directed_prefix = Path(f"{prefix}_direction{direction}")
+                named_prefix = Path(f"{prefix}_{source}_to_{target}")
                 curve, null, summary = matched_clock_te(
                     frame, source, target, kind=case_kind, **te_params
                 )
                 save_tables(directed_prefix, curve=curve, null=null)
-                summaries.append({"case": case["id"], **summary})
+                save_tables(named_prefix, curve=curve)
+                summaries.append({"case": case["id"], "direction": direction, **summary})
         else:
             directions = [(case["source"], case["target"])]
             if spec.get("both_directions", True):
                 directions.append((case["target"], case["source"]))
             for direction, (source, target) in enumerate(directions):
                 directed_prefix = Path(f"{prefix}_direction{direction}")
+                named_prefix = Path(f"{prefix}_{source}_to_{target}")
                 if kind == "categorical":
                     curve, tuning, null, summary = categorical_analysis(
                         frame, source, target, PredictionConfig(**parameters)
                     )
                     save_tables(directed_prefix, curve=curve, tuning=tuning, null=null)
+                    save_tables(named_prefix, curve=curve)
                 else:
                     curve, null, summary = te_sensitivity(frame, source, target, **parameters)
                     save_tables(directed_prefix, curve=curve, null=null)
-                summaries.append({"case": case["id"], **summary})
+                    save_tables(named_prefix, curve=curve)
+                summaries.append({"case": case["id"], "direction": direction, **summary})
     summary = pd.DataFrame(summaries)
     if "p_block_exchangeability" in summary:
         summary["p_holm_family"] = holm(summary.p_block_exchangeability)
         summary["family_size"] = len(summary)
+        if "minimum_p" in summary:
+            summary["minimum_holm_p"] = np.minimum(1.0, summary.minimum_p * len(summary))
     summary.to_csv(out / "summary.csv", index=False)
     records = json.loads(summary.to_json(orient="records"))
     write_manifest(out, inputs=inputs, settings=spec, results=records)
     return summary
 
 
-def run_sensitivity(spec_path, out, spec):
+def run_sensitivity(spec_path, out, spec, *, frames_dir=None):
     cases = spec.get("cases", [])
     if not cases or len({c["id"] for c in cases}) != len(cases):
         raise ValueError("unique case ids required")
@@ -193,10 +214,16 @@ def run_sensitivity(spec_path, out, spec):
             raise ValueError(
                 "each case needs reynolds, grid_points, solver_dt, threshold, sample_step, initial_condition"
             )
+    growth_ids = set(spec.get("growth_case_ids", []))
+    for case in cases:
+        if case["id"] in growth_ids:
+            path = case_path(spec_path, case, frames_dir=frames_dir)
+            if path is None or not path.is_file():
+                raise ValueError(f"missing growth baseline input for {case['id']}: {path}")
     new_run(out)
     inputs, statuses, outputs = [spec_path], [], {}
     for case in cases:
-        path = case_path(spec_path, case)
+        path = case_path(spec_path, case, frames_dir=frames_dir)
         if path is None or not path.is_file():
             statuses.append({**case, "status": "requires_external_data"})
             continue

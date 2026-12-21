@@ -71,3 +71,84 @@ def fit_generator(transition, initial, *, sample_step, max_iterations=300):
     if not result.success:
         raise RuntimeError(f"generator fit failed: {result.message}")
     return unpack(result.x)
+
+
+def jump_chain_memory(states, *, error_policy="skip"):
+    """Compare order-1 vs. order-2 conditional entropies of the topological jump chain.
+
+    Returns H1 = H(X_{n+1} | X_n), H2 = H(X_{n+1} | X_n, X_{n-1}), and the non-Markovian
+    topological phase memory gain I(X_{n+1}; X_{n-1} | X_n) = H1 - H2 >= 0 in bits.
+    """
+    import math
+    from collections import Counter
+
+    import pandas as pd
+
+    if error_policy not in {"skip", "break"}:
+        raise ValueError("error_policy must be 'skip' or 'break'")
+    arr = np.asarray(states, dtype=object)
+    # Extract contiguous jump-chain segments respecting error_policy
+    segments: list[list[object]] = []
+    cur: list[object] = []
+    for val in arr:
+        is_missing = pd.isna(val) or (isinstance(val, (int, np.integer)) and int(val) < 0)
+        if is_missing:
+            if error_policy == "break" and cur:
+                segments.append(cur)
+                cur = []
+            continue
+        if not cur or cur[-1] != val:
+            cur.append(val)
+    if cur:
+        segments.append(cur)
+
+    pairs = [(seg[i], seg[i + 1]) for seg in segments for i in range(len(seg) - 1)]
+    triples = [(seg[i], seg[i + 1], seg[i + 2]) for seg in segments for i in range(len(seg) - 2)]
+    if not pairs:
+        return {
+            "jump_steps": 0,
+            "triples": 0,
+            "h1_bits": None,
+            "h2_bits": None,
+            "memory_gain_bits": None,
+        }
+
+    pair_counts = Counter(pairs)
+    src_counts = Counter(u for u, _ in pairs)
+    n_pairs = len(pairs)
+    h1 = math.fsum(
+        -(c / n_pairs) * float(np.log2(c / src_counts[u]))
+        for (u, _), c in sorted(pair_counts.items())
+    )
+
+    if not triples:
+        return {
+            "jump_steps": n_pairs,
+            "triples": 0,
+            "h1_bits": float(h1),
+            "h2_bits": None,
+            "memory_gain_bits": None,
+        }
+
+    # Evaluate H1_matched and H2 on the exact same set of length-3 jump triples (X_{n-1}, X_n, X_{n+1})
+    tri_counts = Counter(triples)
+    hist2_counts = Counter((w, u) for w, u, _ in triples)
+    mid_counts = Counter(u for _, u, _ in triples)
+    mid_next_counts = Counter((u, v) for _, u, v in triples)
+    n_tri = len(triples)
+    h1_tri = math.fsum(
+        -(c / n_tri) * float(np.log2(c / mid_counts[u]))
+        for (u, _), c in sorted(mid_next_counts.items())
+    )
+    h2 = math.fsum(
+        -(c / n_tri) * float(np.log2(c / hist2_counts[(w, u)]))
+        for (w, u, _), c in sorted(tri_counts.items())
+    )
+    return {
+        "jump_steps": n_pairs,
+        "triples": n_tri,
+        "h1_bits": float(max(0.0, h1)),
+        "h1_matched_bits": float(max(0.0, h1_tri)),
+        "h2_bits": float(max(0.0, h2)),
+        "memory_gain_bits": float(max(0.0, h1_tri - h2)),
+    }

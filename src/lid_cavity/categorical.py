@@ -65,7 +65,9 @@ class PredictionConfig:
 
 
 def split_intervals(length, gap):
-    usable = length - 2 * gap
+    if isinstance(gap, bool) or not isinstance(gap, (int, np.integer)) or gap < 0:
+        raise ValueError("gap must be a nonnegative integer")
+    usable = length - 2 * int(gap)
     if usable < 30:
         raise ValueError("series too short for separated train/validation/test intervals")
     train_end = usable // 2

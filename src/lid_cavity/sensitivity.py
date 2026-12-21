@@ -96,8 +96,12 @@ def distribution_distance(a, b, keys):
 
 
 def average_distribution(table, keys, windows):
+    if table.empty:
+        return pd.DataFrame(columns=[*keys, "probability"])
+    active_windows = int(table["window"].nunique()) if "window" in table else windows
+    denom = active_windows if keys == ["source", "target"] and active_windows > 0 else windows
     result = table.groupby(keys, as_index=False).probability.sum()
-    result.probability /= windows
+    result.probability /= denom
     return result
 
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 276" width="980" height="276" role="img" aria-labelledby="scheme-title scheme-desc">
   <title id="scheme-title">Topological Flow Data Analysis (TFDA) Scheme for 2D Lid-Driven Cavity Flow</title>
-  <desc id="scheme-desc">End-to-end pipeline from 2D lid-driven cavity DNS streamlines and global observables, through TFDA planar-tree COT extraction and fixed-center corner coding, to transition graphs, symbolic recurrence and held-out harmonic diagnostics, observational dependence analysis, and reproducible CLI plus interactive web visualization.</desc>
+  <desc id="scheme-desc">End-to-end pipeline from 2D lid-driven cavity streamlines and global observables, through persistence-aware Compressed Orbit Tree (COT) extraction and fixed-center corner coding (c0=TL, c1=BL, c2=BR), to transition graphs, Markov memory and JS-divergence diagnostics, symbolic recurrence, held-out harmonic templates, and observational dependence analysis.</desc>
   <defs>
     <style>
       .bg { fill: #f8fafc; }
@@ -45,13 +45,13 @@
   <text class="sub" x="112" y="85" text-anchor="middle" fill="#c2410c" font-size="9.8">Top lid U</text>
   <ellipse class="vortex" cx="114" cy="141" rx="31" ry="28"/>
   <ellipse class="vortex" cx="114" cy="141" rx="17" ry="15"/>
-  <!-- 3 monitored corners -->
-  <rect class="corner" x="142" y="174" width="17" height="17"/>
-  <rect class="corner" x="65" y="174" width="17" height="17"/>
+  <!-- 3 monitored corners: c0=TL, c1=BL, c2=BR (arXiv:2502.00664 Eq. 7) -->
   <rect class="corner" x="65" y="98" width="17" height="17"/>
-  <text class="mono" x="150" y="186" text-anchor="middle" font-size="8.8">c0</text>
+  <rect class="corner" x="65" y="174" width="17" height="17"/>
+  <rect class="corner" x="142" y="174" width="17" height="17"/>
+  <text class="mono" x="73" y="110" text-anchor="middle" font-size="8.8">c0</text>
   <text class="mono" x="73" y="186" text-anchor="middle" font-size="8.8">c1</text>
-  <text class="mono" x="73" y="110" text-anchor="middle" font-size="8.8">c2</text>
+  <text class="mono" x="150" y="186" text-anchor="middle" font-size="8.8">c2</text>
 
   <text class="sub" x="28" y="213">• Instantaneous streamlines ψ(x, y, t)</text>
   <text class="sub" x="28" y="229">• Global energy E(t) &amp; enstrophy Z(t)</text>
@@ -64,7 +64,7 @@
   <rect x="268" y="29" width="22" height="18" rx="4" fill="#007c83"/>
   <text class="badge" x="279" y="42" text-anchor="middle">2</text>
   <text class="hdr" x="298" y="42">TFDA &amp; COT Symbolic Series</text>
-  <text class="sub" x="268" y="61">Planar orbit tree &amp; corner assignment</text>
+  <text class="sub" x="268" y="61">Compressed Orbit Tree &amp; corner coding</text>
 
   <rect x="268" y="74" width="200" height="58" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
   <text class="mono" x="276" y="92">B+{c+0(b++,L-).c+1.c+2}</text>

@@ -16,13 +16,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Install package and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,plot]"
       - name: Lint and format check
         run: |
           ruff check src tests
           ruff format --check src tests
-      - name: Run unit tests
+      - name: Run Python unit tests
         run: python -m pytest -v
+      - name: Run zero-dependency JavaScript parity tests
+        run: node --test tests/js/parity.test.mjs

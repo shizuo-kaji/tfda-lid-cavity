@@ -15,12 +15,16 @@ from lid_cavity.benchmarks import (
     synthetic_cot_raw,
 )
 from lid_cavity.cli import main
-from lid_cavity.continuous_information import matched_clock_te
+from lid_cavity.continuous_information import conditional_information, matched_clock_te
 from lid_cavity.gephi_svg import flip_gephi_svg_arcs, normalise_pair_token, prefix_from
+from lid_cavity.graph import build_graph, dwell_time_summary, transition_js_divergence
+from lid_cavity.information import dense_discrete_te, te_sensitivity
 from lid_cavity.io import discover_sources, find_energy
+from lid_cavity.markov import jump_chain_memory
+from lid_cavity.period import period_curve
 from lid_cavity.resampling import exact_block_permutations, exact_permutation_p
-from lid_cavity.simulation import CavityFlowSolver, extract_flow_topology
-from lid_cavity.study import run_study
+from lid_cavity.simulation import CavityFlowSolver, extract_flow_topology, nearest_corner_index
+from lid_cavity.study import case_path, read_spec, run_study
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -263,7 +267,11 @@ class ModernizedPackageTests(unittest.TestCase):
         arak = (j1 + solver._j_plus_cross(psi, omega) - solver._j_plus_cross(omega, psi)) / 3.0
         self.assertAlmostEqual(float(np.sum(psi[1:-1, 1:-1] * arak)), 0.0, places=11)
 
-        # Synthetic double-peaked corner bubble -> saddle b++ detection
+        # Synthetic double-peaked bottom-right corner bubble -> c2 (BR) saddle b++ detection
+        self.assertEqual(nearest_corner_index(0.15, 0.85), 0)  # c0 = TL
+        self.assertEqual(nearest_corner_index(0.15, 0.15), 1)  # c1 = BL
+        self.assertEqual(nearest_corner_index(0.85, 0.15), 2)  # c2 = BR
+
         yy, xx = np.meshgrid(solver.y, solver.x, indexing="ij")
         test_psi = -0.1 * np.sin(np.pi * xx) * np.sin(np.pi * yy)
         bump1 = 4e-3 * np.exp(-((xx - 0.80) ** 2 + (yy - 0.14) ** 2) / (2 * 0.04**2))
@@ -273,7 +281,10 @@ class ModernizedPackageTests(unittest.TestCase):
         test_psi[0, :] = test_psi[-1, :] = test_psi[:, 0] = test_psi[:, -1] = 0.0
         topo = extract_flow_topology(test_psi)
         self.assertIn("b++", topo.cot)
-        self.assertEqual(topo.corner_codes[0], 3)
+        self.assertIn("c+2(b++,L-)", topo.annotated_cot)
+        self.assertEqual(topo.corner_codes[2], 3)
+        for sd in topo.saddle_points:
+            self.assertGreaterEqual(float(sd["psi"]), 2e-5)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -303,6 +314,102 @@ class ModernizedPackageTests(unittest.TestCase):
             g_out = root / "sim_graph"
             main(["graph", str(sim_out), "--sample-step", "0.05", "--out", str(g_out)])
             self.assertTrue((g_out / "1500_frames.csv").is_file())
+
+            web_out = root / "web_export"
+            main(["export-web", str(g_out), "--out", str(web_out)])
+            self.assertTrue((web_out / "summary_web.json").is_file())
+            self.assertTrue((web_out / "trajectories_web.json").is_file())
+
+    def test_configs_resolve_inside_repo_and_statistical_edge_cases(self):
+        # All non-null paths in configs/*.json must resolve inside REPO_ROOT/runs/core-graphs
+        for cfg_path in sorted((REPO_ROOT / "configs").glob("*.json")):
+            spec = read_spec(cfg_path)
+            for item in [*spec.get("inputs", []), *spec.get("cases", [])]:
+                resolved = case_path(cfg_path, item)
+                if resolved is not None:
+                    self.assertTrue(
+                        resolved.is_relative_to(REPO_ROOT),
+                        f"{cfg_path.name} path escapes repository: {resolved}",
+                    )
+                    self.assertEqual(resolved.parent.name, "core-graphs")
+
+        # Codex F3 regression: identical permutation joint histograms must yield p == 1.0
+        x = [1, 2, 1, 1, 2, 0, 0, 2, 2, 2, 2, 2, 2, 1, 0, 0, 1, 0, 0]
+        y = np.resize([1, 2, 2], 19)
+        df_te = pd.DataFrame({"time": np.arange(19, dtype=float), "x": x, "y": y})
+        _, _, te_sum = te_sensitivity(
+            df_te, "x", "y", histories=[1], horizons=[1], block_size=3, surrogates=199, seed=42
+        )
+        self.assertEqual(te_sum["p_block_exchangeability"], 1.0)
+
+        # Codex F23 regression: dense_discrete_te sparse fallback preserves bijective relabeling
+        n = 128
+        xa = np.tile(np.arange(n), n)
+        za = np.repeat(np.arange(n), n)[:, None]
+        te_int, _, _, _ = dense_discrete_te(xa, za, xa)
+        te_flt, _, _, _ = dense_discrete_te(xa / float(n), za, xa / float(n))
+        self.assertAlmostEqual(te_int, 7.0, places=10)
+        self.assertAlmostEqual(te_int, te_flt, places=10)
+
+        # Unsigned anchor arrays in conditional_information must match signed anchors
+        rng = np.random.default_rng(42)
+        gx, gy, gz = rng.normal(size=120), rng.normal(size=120), rng.normal(size=120)
+        c_signed = conditional_information(
+            gx, gy, gz, neighbors=6, anchors=np.arange(120, dtype=np.int64), exclusion=8
+        )
+        c_unsigned = conditional_information(
+            gx, gy, gz, neighbors=6, anchors=np.arange(120, dtype=np.uint32), exclusion=8
+        )
+        self.assertAlmostEqual(c_signed, c_unsigned, places=12)
+
+        # Codex F22 & F24: categorical np.nan missingness in period_curve and graph node schema
+        p_df = period_curve(
+            ["A", "B", np.nan, "B"] * 4,
+            np.arange(16, dtype=float),
+            method="recurrence",
+            min_period=2,
+            max_period=4,
+            categorical=True,
+        )
+        self.assertEqual(int(p_df.loc[p_df.lag_samples == 2, "valid_pairs"].iloc[0]), 7)
+
+        g_df = pd.DataFrame(
+            {
+                "time": [0.0, 0.1, 0.2, 0.3],
+                "state": ["A", "A", "B", "B"],
+                "status": ["ok", "ok", "ok", "ok"],
+                "energy": [np.nan, np.nan, 1.25, 1.75],
+            }
+        )
+        g_res = build_graph(g_df, sample_step=0.1)
+        self.assertIn("energy_mean", g_res.nodes.columns)
+        self.assertAlmostEqual(
+            float(g_res.nodes.loc[g_res.nodes.node_id == "B", "energy_mean"].iloc[0]), 1.5
+        )
+        self.assertEqual(len(dwell_time_summary(g_res.runs)), 2)
+
+        # Order-2 Markov memory gain on deterministic figure-eight cycle A->X->B->X->A
+        fig8 = ["A", "X", "B", "X"] * 30 + ["A", "X"]
+        mem = jump_chain_memory(fig8)
+        self.assertAlmostEqual(mem["h1_matched_bits"], 0.5, places=10)
+        self.assertAlmostEqual(mem["h2_bits"], 0.0, places=10)
+        self.assertAlmostEqual(mem["memory_gain_bits"], 0.5, places=10)
+        self.assertEqual(transition_js_divergence(g_res.graph, g_res.graph), 0.0)
+
+    def test_ghia_re1000_validation_and_low_re_exact_clock(self):
+        # Low-Re IMEX step lands on exact physical clock without clamping drift (Codex F9)
+        low_sol = CavityFlowSolver(reynolds=100.0, grid_points=33)
+        low_sol.dt = 0.005
+        low_sol.step(10)
+        self.assertAlmostEqual(low_sol.time, 0.05, places=12)
+
+        # Ghia-Ghia-Shin (1982) Re=1000 unregularized lid primary vortex validation (ref ~ -0.1189)
+        ghia = CavityFlowSolver(reynolds=1000.0, grid_points=65, lid_exponent=0, wall_order=2)
+        ghia.spinup(duration_per_stage=10.0)
+        ghia.step(800)
+        psi_min = float(np.min(ghia.psi))
+        self.assertLess(psi_min, -0.112)
+        self.assertGreater(psi_min, -0.124)
 
 
 if __name__ == "__main__":

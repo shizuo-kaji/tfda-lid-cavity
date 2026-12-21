@@ -199,10 +199,17 @@ def harmonic_diagnostic_case(
         "carrier_test_skill": float(carrier.test_skill),
     }
     for h in sensitivity_harmonics:
-        check = phase_template_check(
-            values, t, train_samples=train_samples, frequency=float(carrier.frequency), harmonics=h
-        )
-        row[f"test_skill_H{h}"] = float(check["test_skill"])
+        try:
+            check = phase_template_check(
+                values,
+                t,
+                train_samples=train_samples,
+                frequency=float(carrier.frequency),
+                harmonics=h,
+            )
+            row[f"test_skill_H{h}"] = float(check["test_skill"])
+        except ValueError:
+            row[f"test_skill_H{h}"] = None
     best = candidates.iloc[0]
     _, dt = time_axis(t)
     rec_upper = (
@@ -210,19 +217,25 @@ def harmonic_diagnostic_case(
         if recurrence_max_period is None
         else recurrence_max_period
     )
-    rec_curve = period_curve(
-        values,
-        t,
-        method="recurrence",
-        min_period=min_period,
-        max_period=rec_upper,
-        categorical=True,
-    )
-    rec_near = (
-        float(rec_curve.iloc[(rec_curve.period - carrier.period).abs().argmin()].score)
-        if not rec_curve.empty
-        else None
-    )
+    rec_near = None
+    if min_period <= rec_upper:
+        try:
+            rec_curve = period_curve(
+                values,
+                t,
+                method="recurrence",
+                min_period=min_period,
+                max_period=rec_upper,
+                categorical=True,
+            )
+            if not rec_curve.empty:
+                nearest_idx = int((rec_curve.period - carrier.period).abs().argmin())
+                if abs(float(rec_curve.period.iloc[nearest_idx]) - float(carrier.period)) <= (
+                    0.55 * dt
+                ):
+                    rec_near = float(rec_curve.score.iloc[nearest_idx])
+        except ValueError:
+            rec_near = None
     row.update(
         training_best_period=float(best.period),
         training_best_test_skill=float(best.test_skill),

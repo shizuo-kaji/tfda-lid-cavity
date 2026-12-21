@@ -85,7 +85,35 @@ def parser():
 
     study = commands.add_parser("study", help="run a reproducible JSON experiment specification")
     study.add_argument("spec", type=Path)
+    study.add_argument(
+        "--frames-dir",
+        type=Path,
+        help="override input *_frames.csv directory for portable reproduction",
+    )
     study.add_argument("--out", type=Path, required=True)
+
+    reproduce = commands.add_parser(
+        "reproduce",
+        help="end-to-end reproduction of transition graphs and core studies from bundled data",
+    )
+    reproduce.add_argument("--data", type=Path, default=Path("data"))
+    reproduce.add_argument("--configs", type=Path, default=Path("configs"))
+    reproduce.add_argument("--sample-step", type=float, default=0.01)
+    reproduce.add_argument(
+        "--studies",
+        nargs="+",
+        default=["period", "harmonic-period", "te"],
+        choices=["period", "harmonic-period", "te", "categorical-validation", "sensitivity"],
+    )
+    reproduce.add_argument("--out", type=Path, required=True)
+
+    export_web = commands.add_parser(
+        "export-web",
+        help="export RLE-compressed trajectories and summary JSONs for the interactive Web Demo",
+    )
+    export_web.add_argument("graphs_dir", type=Path, help="directory containing *_frames.csv")
+    export_web.add_argument("--obs-stride", type=int, default=2)
+    export_web.add_argument("--out", type=Path, required=True)
 
     synthetic = commands.add_parser(
         "synthetic", help="generate deterministic synthetic COT and energy TSV benchmarks"
@@ -302,24 +330,32 @@ def run_plot(args):
         plot_period_profiles,
     )
 
+    out = new_run(args.out)
     if args.kind == "period":
-        saved = plot_period_profiles(args.run_dir, args.out, reynolds=args.reynolds)
+        saved = plot_period_profiles(args.run_dir, out, reynolds=args.reynolds)
     elif args.kind == "harmonic":
-        saved = plot_harmonic_diagnostics(args.run_dir, args.out)
+        saved = plot_harmonic_diagnostics(args.run_dir, out)
     elif args.kind == "flow":
-        saved = plot_flow_simulation(args.run_dir, args.out)
+        saved = plot_flow_simulation(args.run_dir, out)
     elif args.kind == "spectra":
         if args.secondary_dir is None:
             raise ValueError("--secondary-dir <frames_dir> is required for 'spectra'")
-        saved = plot_matched_spectra(
-            args.run_dir, args.secondary_dir, args.out, reynolds=args.reynolds
-        )
+        saved = plot_matched_spectra(args.run_dir, args.secondary_dir, out, reynolds=args.reynolds)
     else:
         if args.secondary_dir is None:
             raise ValueError("--secondary-dir <ccm_dir> is required for 'dependence'")
         saved = plot_dependence_comparison(
-            args.run_dir, args.secondary_dir, args.out, reynolds=args.reynolds
+            args.run_dir, args.secondary_dir, out, reynolds=args.reynolds
         )
+    inputs = [p for p in args.run_dir.glob("*.csv") if p.is_file()]
+    if args.secondary_dir and args.secondary_dir.is_dir():
+        inputs.extend(p for p in args.secondary_dir.glob("*.csv") if p.is_file())
+    write_manifest(
+        out,
+        inputs=inputs,
+        settings=vars(args),
+        results={"saved": [p.name for p in saved]},
+    )
     print(json.dumps({"saved": [str(p) for p in saved]}))
 
 
@@ -342,6 +378,186 @@ def run_simulate_cli(args):
         saved = plot_flow_simulation(args.out, args.out)
         summary["figures"] = [p.name for p in saved]
     print(json.dumps(summary, ensure_ascii=False))
+
+
+def run_reproduce_cli(args):
+    from .study import run_study
+
+    out = new_run(args.out)
+    graphs_out = out / "core-graphs"
+    graph_ns = argparse.Namespace(
+        input=args.data,
+        reynolds=None,
+        energy_dir=None,
+        centers=None,
+        sample_step=args.sample_step,
+        energy_tolerance=1e-7,
+        reduce=False,
+        min_run_samples=1,
+        mode="jump",
+        error_policy="skip",
+        out=graphs_out,
+        start=None,
+        end=None,
+    )
+    run_graph(graph_ns)
+    completed = {"graphs": str(graphs_out)}
+    for study_name in args.studies:
+        spec_file = args.configs / f"{study_name}.json"
+        if not spec_file.is_file():
+            raise ValueError(f"missing study specification: {spec_file}")
+        study_out = out / study_name
+        df = run_study(spec_file, study_out, frames_dir=graphs_out)
+        completed[study_name] = {"dir": str(study_out), "rows": len(df)}
+    write_manifest(out, inputs=[], settings=vars(args), results=completed)
+    print(json.dumps(completed, ensure_ascii=False))
+
+
+def run_export_web_cli(args):
+    from .cot import corner_code
+    from .graph import transition_js_divergence
+    from .markov import jump_chain_memory
+    from .validation import positive_int, time_axis
+
+    stride = positive_int(args.obs_stride, "obs_stride")
+    frame_files = sorted(args.graphs_dir.glob("*_frames.csv"))
+    if not frame_files:
+        raise ValueError(f"no *_frames.csv files found in {args.graphs_dir}")
+    out = new_run(args.out)
+    cases_summary = []
+    trajectories = {}
+    graphs_by_re = {}
+    inputs = []
+
+    for fpath in frame_files:
+        stem = fpath.name.removesuffix("_frames.csv")
+        if not stem.isdigit():
+            continue
+        re_val = int(stem)
+        inputs.append(fpath)
+        df = pd.read_csv(fpath)
+        t_arr, dt = time_axis(df.time)
+        g_res = build_graph(df, sample_step=dt)
+        graphs_by_re[re_val] = g_res.graph
+        metrics = graph_metrics(g_res.graph)
+        mem = jump_chain_memory(df.state.to_numpy(dtype=object))
+
+        nodes_sorted = g_res.nodes.sort_values(
+            ["sample_count", "node_id"], ascending=[False, True]
+        ).reset_index(drop=True)
+        state_to_id = {str(r.node_id): idx for idx, r in enumerate(nodes_sorted.itertuples())}
+        ids = np.array(
+            [
+                -1 if pd.isna(s) or str(s) not in state_to_id else state_to_id[str(s)]
+                for s in df.state
+            ],
+            dtype=int,
+        )
+        rle = []
+        if len(ids):
+            cur, count = int(ids[0]), 1
+            for nxt in ids[1:]:
+                if int(nxt) == cur:
+                    count += 1
+                else:
+                    rle.append([cur, count])
+                    cur, count = int(nxt), 1
+            rle.append([cur, count])
+
+        nodes_payload = []
+        for idx, r in enumerate(nodes_sorted.itertuples()):
+            st = str(r.node_id)
+            nodes_payload.append(
+                {
+                    "id": idx,
+                    "state": st,
+                    "corners": list(corner_code(st)),
+                    "samples": int(r.sample_count),
+                    "runs": int(r.visits),
+                    "exposure": round(float(r.exposure_time), 4),
+                    "energy": round(float(getattr(r, "energy_mean", np.nan)), 6)
+                    if pd.notna(getattr(r, "energy_mean", np.nan))
+                    else None,
+                    "enstrophy": round(float(getattr(r, "enstrophy_mean", np.nan)), 4)
+                    if pd.notna(getattr(r, "enstrophy_mean", np.nan))
+                    else None,
+                }
+            )
+        edges_payload = [
+            {
+                "source": state_to_id[str(u)],
+                "target": state_to_id[str(v)],
+                "weight": int(d.get("weight", 0)),
+                "skip": int(d.get("skip_transitions", 0)),
+            }
+            for u, v, d in g_res.graph.edges(data=True)
+            if str(u) in state_to_id and str(v) in state_to_id
+        ]
+        edges_payload.sort(key=lambda e: (-e["weight"], e["source"], e["target"]))
+
+        traj_entry: dict[str, object] = {
+            "reynolds": re_val,
+            "dt": round(float(dt), 6),
+            "t0": round(float(t_arr[0]), 6),
+            "n": len(df),
+            "nodes": nodes_payload,
+            "edges": edges_payload,
+            "rle": rle,
+            "obs_stride": stride,
+        }
+        for col_in, prefix_out in [("energy", "energy"), ("enstrophy", "enstrophy")]:
+            if col_in in df and df[col_in].notna().all():
+                sub = df[col_in].to_numpy(float)[::stride]
+                lo, hi = float(np.min(sub)), float(np.max(sub))
+                span = hi - lo if hi > lo else 1.0
+                q = np.round((sub - lo) / span * 65535.0).astype(int).tolist()
+                traj_entry[f"{prefix_out}_min"] = lo
+                traj_entry[f"{prefix_out}_max"] = hi
+                traj_entry[f"{prefix_out}_q"] = q
+
+        trajectories[str(re_val)] = traj_entry
+        cases_summary.append(
+            {
+                "reynolds": re_val,
+                "frames": len(df),
+                "invalid_frames": int(df.state.isna().sum()),
+                **metrics,
+                "markov_memory": mem,
+            }
+        )
+
+    re_list = sorted(graphs_by_re)
+    js_matrix = [
+        [
+            0.0
+            if r1 == r2
+            else round(
+                float(transition_js_divergence(graphs_by_re[r1], graphs_by_re[r2]) or 0.0), 6
+            )
+            for r2 in re_list
+        ]
+        for r1 in re_list
+    ]
+    summary_payload = {
+        "schema_version": 2,
+        "reynolds_list": re_list,
+        "cases": sorted(cases_summary, key=lambda c: int(c["reynolds"])),  # type: ignore[arg-type]
+        "js_divergence_matrix": js_matrix,
+    }
+    (out / "summary_web.json").write_text(
+        json.dumps(summary_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    (out / "trajectories_web.json").write_text(
+        json.dumps(trajectories, separators=(",", ":"), ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    write_manifest(
+        out,
+        inputs=inputs,
+        settings=vars(args),
+        results={"exported_reynolds": re_list},
+    )
+    print(json.dumps({"exported_reynolds": re_list, "out": str(out)}))
 
 
 def run_serve(args):
@@ -367,8 +583,12 @@ def main(argv=None):
         if args.command == "study":
             from .study import run_study
 
-            result = run_study(args.spec, args.out)
+            result = run_study(args.spec, args.out, frames_dir=args.frames_dir)
             print(f"Saved {len(result)} summary rows to {args.out}")
+        elif args.command == "reproduce":
+            run_reproduce_cli(args)
+        elif args.command == "export-web":
+            run_export_web_cli(args)
         elif args.command == "graph":
             run_graph(args)
         elif args.command in {"period", "harmonic", "ccm"}:

@@ -4,13 +4,13 @@
   "inputs": [
     {
       "id": "Re14000",
-      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "path": "../runs/core-graphs/14000_frames.csv",
       "source": "c0",
       "target": "c1"
     },
     {
       "id": "Re16000",
-      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "path": "../runs/core-graphs/16000_frames.csv",
       "source": "c0",
       "target": "c1"
     }

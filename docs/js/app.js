@@ -1,77 +1,103 @@
 import {
   unpackTrajectory,
   buildTransitionGraph,
+  buildUnionGraphDiff,
+  computeEdgeEventResponse,
+  computeDwellSurvival,
   symbolicRecurrenceCurve,
   numericAcfAndPsd,
   indicatorSpectrum,
+  estimateTrainingCarrier,
   evaluateHarmonicPhaseSkill,
   quantizeSeriesByTrainQuantiles,
   discreteTransferEntropyWithNull,
   generateSyntheticCase,
   parseCustomFileText,
+  transitionJsDivergence,
 } from "./kernels.js";
 import {
   computeGraphLayout,
   drawTransitionGraph,
+  drawUnionDiffGraph,
+  drawJsDivergenceHeatmap,
   drawCavitySchematic,
   drawTimeSeriesScrubber,
   drawScientificChart,
+  hitTestGraph,
   nodeRankColor,
 } from "./charts.js";
 import {
-  CavityFluidSimulator,
+  FluidSimController,
   drawFluidField,
   drawPlanarCotTree,
+  drawPersistenceDiagram,
   drawStateThumbnail,
   drawIntegratedSimTimeline,
 } from "./fluid.js";
 import { I18N, applyTranslations } from "./i18n.js";
 
+const reducedMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const state = {
   lang: "en",
+  activeTab: "panel-sim",
   summaryData: null,
   trajMap: null,
   customCases: new Map(),
   unpackedCache: new Map(),
+  recurrenceCache: new Map(),
+  presetAtlasCache: null,
+  presetAtlasPolicy: "",
 
-  // Tab 1: Integrated Live Fluid Simulation + Dynamic COT Transition Graph
+  // Tab 1: Integrated Live Fluid Simulation + Persistence Diagram + Rewindable COT Graph
   sim: null,
-  simRunning: true,
+  simRunning: !reducedMotion,
   simRe: 8500,
+  simTau: Math.pow(10, -3.8),
   simGrid: 65,
   simField: "vorticity",
   simStreamlines: true,
   simParticles: true,
   simCritical: true,
   fluidBoxGeom: null,
-  simSelectedNode: -1, // -1 = follow active node automatically; >=0 = user-inspected node
-  simGraphHits: [],
-  simScrubIndex: null, // null = LIVE; integer = rewound history index
+  simSelectedNode: -1,
+  simSelectedEdge: null, // { source, target } in current liveGraph coordinates
+  simGraphHits: null,
+  simScrubIndex: null,
   simTimelineGeom: null,
   cachedSimLayout: null,
   cachedSimTopoSig: "",
+  lastA11ySig: "",
 
-  // Tab 2: Paper DNS 25-Re Graph Comparison
+  // Tab 2: 25-Re Graph Diff & Regime Atlas
   keyA: "14000",
   keyB: "15400",
+  graphView: "side",
   errorPolicy: "skip",
   playing: false,
+  playCarry: 0.0,
   speed: 1.0,
   cursorIndex: 0,
   selectedNodeA: 0,
   selectedNodeB: 0,
-  hitTargetsA: [],
-  hitTargetsB: [],
+  selectedDnsEdge: null, // { side: "A" | "B" | "union", source, target, edge }
+  hitTargetsA: null,
+  hitTargetsB: null,
+  hitTargetsUnion: null,
   scrubGeom: null,
+  heatmapGeom: null,
 
-  // Tab 3: Period
+  // Tab 3: Period & Harmonic Diagnostics
   periodKey: "15300",
   maxLag: 35,
   harmonics: 6,
   trainSplit: 0.5,
   acrossChartGeom: null,
 
-  // Tab 4: Dependence
+  // Tab 4: Dependence & Custom Data
   teKey: "14000",
   teMode: "corners",
   teHistory: 2,
@@ -80,9 +106,31 @@ const state = {
   depRe: 15300,
 };
 
+function clearChildren(el) {
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+function renderMetricBoxes(containerId, items) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  clearChildren(el);
+  for (const [lbl, val] of items) {
+    const box = document.createElement("div");
+    box.className = "metric-box";
+    const sLbl = document.createElement("span");
+    sLbl.className = "metric-label";
+    sLbl.textContent = lbl;
+    const sVal = document.createElement("span");
+    sVal.className = "metric-val";
+    sVal.textContent = val;
+    box.append(sLbl, sVal);
+    el.appendChild(box);
+  }
+}
+
 function getCaseObj(key) {
   if (state.customCases.has(key)) return state.customCases.get(key);
-  return state.trajMap[key];
+  return state.trajMap ? state.trajMap[key] : null;
 }
 
 function getUnpacked(key) {
@@ -94,7 +142,44 @@ function getUnpacked(key) {
   return state.unpackedCache.get(key);
 }
 
+function getCachedRecurrence(key, unpacked, minP, maxP) {
+  const cKey = `${key}:${minP.toFixed(3)}:${maxP.toFixed(3)}:${unpacked.n}`;
+  if (!state.recurrenceCache.has(cKey)) {
+    state.recurrenceCache.set(
+      cKey,
+      symbolicRecurrenceCurve(unpacked.states, unpacked.nodes.length, unpacked.dt, minP, maxP, 1)
+    );
+  }
+  return state.recurrenceCache.get(cKey);
+}
+
+function ensurePresetAtlas() {
+  if (!state.summaryData || !state.trajMap) return null;
+  if (state.presetAtlasCache && state.presetAtlasPolicy === state.errorPolicy) {
+    return state.presetAtlasCache;
+  }
+  const reList = state.summaryData.reynolds_list;
+  const graphs = reList.map((r) => buildTransitionGraph(getUnpacked(String(r)), state.errorPolicy));
+  const n = reList.length;
+  const matrix = Array.from({ length: n }, () => new Float64Array(n));
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const d = transitionJsDivergence(graphs[i], graphs[j]) ?? 0;
+      matrix[i][j] = d;
+      matrix[j][i] = d;
+    }
+  }
+  const h1Arr = graphs.map((g) => (g.conditionalEntropy !== null ? g.conditionalEntropy : 0));
+  const memArr = graphs.map((g) =>
+    g.markovMemory?.gain !== null && g.markovMemory?.gain !== undefined ? g.markovMemory.gain : 0
+  );
+  state.presetAtlasCache = { reList, graphs, matrix, h1Arr, memArr };
+  state.presetAtlasPolicy = state.errorPolicy;
+  return state.presetAtlasCache;
+}
+
 function populateSeriesDropdowns() {
+  if (!state.summaryData) return;
   const selects = [
     document.getElementById("select-case-a"),
     document.getElementById("select-case-b"),
@@ -106,7 +191,7 @@ function populateSeriesDropdowns() {
 
   selects.forEach((sel) => {
     const prev = sel.value;
-    sel.innerHTML = "";
+    clearChildren(sel);
     for (const k of customKeys) {
       const opt = document.createElement("option");
       opt.value = k;
@@ -129,25 +214,60 @@ function populateSeriesDropdowns() {
   document.getElementById("select-te-re").value = state.teKey;
 }
 
-function findNearestSnapshotFields(sim, targetIdx, fallbackNodeId) {
-  // Search nearby history frames for saved snapPsi/snapOmega, falling back to node representative field
-  const hist = sim.history;
-  for (let delta = 0; delta <= 2; delta++) {
-    for (const sign of [1, -1]) {
-      const j = targetIdx + sign * delta;
-      if (j >= 0 && j < hist.length && hist[j].snapPsi && hist[j].snapOmega) {
-        return { psi: hist[j].snapPsi, omega: hist[j].snapOmega };
-      }
-    }
+// ---------------------------------------------------------------------------
+// TAB 1: Integrated 2D Fluid Simulation + Persistence Diagram + Rewindable Graph
+// ---------------------------------------------------------------------------
+
+function getInspectedSimNodeGlobalId(liveGraph, frameItem) {
+  if (
+    state.simSelectedNode >= 0 &&
+    state.simSelectedNode < liveGraph.nodes.length
+  ) {
+    return liveGraph.nodes[state.simSelectedNode].globalId ?? state.simSelectedNode;
   }
-  const nd = sim.liveNodes[fallbackNodeId];
-  if (nd && nd.repPsi && nd.repOmega) {
-    return { psi: nd.repPsi, omega: nd.repOmega };
+  return frameItem ? frameItem.nodeId : state.sim.currentLiveNode;
+}
+
+function renderSimA11yStrip(liveGraph) {
+  const sig = `${liveGraph.nodes.length}:${liveGraph.edges.length}:${state.simSelectedNode}:${state.simSelectedEdge ? `${state.simSelectedEdge.source}->${state.simSelectedEdge.target}` : "none"}`;
+  if (sig === state.lastA11ySig) return;
+  state.lastA11ySig = sig;
+  const strip = document.getElementById("sim-a11y-selector");
+  clearChildren(strip);
+  for (const nd of liveGraph.nodes.slice(0, 10)) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pill-btn${state.simSelectedNode === nd.id && !state.simSelectedEdge ? " active" : ""}`;
+    btn.textContent = `S${nd.globalId ?? nd.id} (${nd.samples})`;
+    btn.addEventListener("click", () => {
+      state.simSelectedEdge = null;
+      state.simSelectedNode = state.simSelectedNode === nd.id ? -1 : nd.id;
+      renderTabSim();
+    });
+    strip.appendChild(btn);
   }
-  return { psi: null, omega: null };
+  for (const e of liveGraph.edges.slice(0, 6)) {
+    const su = liveGraph.nodes[e.source]?.globalId ?? e.source;
+    const sv = liveGraph.nodes[e.target]?.globalId ?? e.target;
+    const isAct =
+      state.simSelectedEdge &&
+      state.simSelectedEdge.source === e.source &&
+      state.simSelectedEdge.target === e.target;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pill-btn${isAct ? " active" : ""}`;
+    btn.textContent = `S${su}→S${sv} (${e.weight})`;
+    btn.addEventListener("click", () => {
+      if (isAct) state.simSelectedEdge = null;
+      else state.simSelectedEdge = { source: e.source, target: e.target };
+      renderTabSim();
+    });
+    strip.appendChild(btn);
+  }
 }
 
 function renderTabSim(perfNow = performance.now()) {
+  if (state.activeTab !== "panel-sim") return;
   const sim = state.sim;
   if (!sim || !sim.history.length) return;
 
@@ -157,19 +277,25 @@ function renderTabSim(perfNow = performance.now()) {
     ? Math.max(0, Math.min(hist.length - 1, state.simScrubIndex))
     : hist.length - 1;
   const frameItem = hist[viewIdx];
-  const actNodeId = frameItem.nodeId;
-  const prevNodeId = frameItem.prevNodeId;
-  const actColor = nodeRankColor(actNodeId);
+  const globalActId = frameItem.nodeId;
+  const globalPrevId = frameItem.prevNodeId;
+  const actColor = nodeRankColor(globalActId);
 
   let overridePsi = null;
   let overrideOmega = null;
+  let fieldCaption = "";
   if (isReplay) {
-    const fields = findNearestSnapshotFields(sim, viewIdx, actNodeId);
-    overridePsi = fields.psi;
-    overrideOmega = fields.omega;
+    const fieldMatch = sim.findFieldForFrame(viewIdx);
+    overridePsi = fieldMatch.psi;
+    overrideOmega = fieldMatch.omega;
+    if (fieldMatch.isRepresentative) {
+      fieldCaption =
+        state.lang === "ja"
+          ? `履歴 t=${frameItem.time.toFixed(2)} (状態 S${globalActId} 代表スナップショット表示)`
+          : `Replay t=${frameItem.time.toFixed(2)} (showing representative field of S${globalActId})`;
+    }
   }
 
-  // 1. Left: 2D Cavity Flow Field + Planar COT Tree
   state.fluidBoxGeom = drawFluidField(
     document.getElementById("canvas-fluid"),
     sim,
@@ -182,51 +308,74 @@ function renderTabSim(perfNow = performance.now()) {
       overridePsi,
       overrideOmega,
       activeBorderColor: actColor,
+      fieldCaption,
       lang: state.lang,
     }
   );
 
   drawPlanarCotTree(document.getElementById("canvas-cot-tree"), frameItem.topo, state.lang);
+  drawPersistenceDiagram(
+    document.getElementById("canvas-persistence"),
+    frameItem.topo,
+    state.simTau,
+    state.lang
+  );
 
-  // Active state color-matched pill in top bar
   const pill = document.getElementById("sim-active-state-pill");
   const shortCot =
     frameItem.cot.length > 26 ? `${frameItem.cot.slice(0, 25)}…` : frameItem.cot;
-  pill.textContent = `S${actNodeId}: ${shortCot}`;
+  pill.textContent = `S${globalActId}: ${shortCot}`;
   pill.style.background = actColor;
   pill.style.borderColor = actColor;
 
   document.getElementById("meta-sim-corners").textContent =
-    `corners: (${frameItem.corners.join(", ")})`;
-  document.getElementById("sim-status-badge").textContent =
-    `t = ${frameItem.time.toFixed(2)} · frame ${viewIdx + 1}/${hist.length}`;
+    `c0..c2: (${frameItem.corners.join(", ")})`;
+  document.getElementById("meta-sim-pers").textContent =
+    `P_tot = ${(frameItem.totalPersistence || 0).toExponential(2)}`;
+
+  const ff = sim.fastForwardProgress;
+  document.getElementById("sim-status-badge").textContent = ff
+    ? `Fast-forward ${ff.done}/${ff.total}…`
+    : `t = ${frameItem.time.toFixed(2)} · frame ${viewIdx + 1}/${hist.length}`;
+  document.getElementById("meta-sim-fps").textContent =
+    `${sim.n}×${sim.n} · Re_h=${sim.cellRe.toFixed(0)} · CFL=${sim.cfl.toFixed(2)}`;
   document.getElementById("meta-sim-scrub").textContent = isReplay
     ? state.lang === "ja"
-      ? `履歴再生 t = ${frameItem.time.toFixed(2)}`
+      ? `履歴巻戻し t = ${frameItem.time.toFixed(2)}`
       : `REPLAY t = ${frameItem.time.toFixed(2)}`
     : "LIVE";
 
-  document.getElementById("sim-live-metrics").innerHTML = [
-    ["Active Node", `S${actNodeId}`],
+  renderMetricBoxes("sim-live-metrics", [
+    ["Active State", `S${globalActId}`],
     ["ψ_min (Core)", frameItem.topo.primary.psi.toFixed(4)],
-    ["Corner Centers", `${frameItem.topo.ellipticCenters.length}`],
+    ["Corner Eddies", `${frameItem.topo.ellipticCenters.length}`],
     ["Saddles (b++)", `${frameItem.topo.saddlePoints.length}`],
     ["Energy E(t)", frameItem.energy.toFixed(5)],
     ["Enstrophy Z(t)", frameItem.enstrophy.toFixed(2)],
-  ]
-    .map(
-      ([l, v]) =>
-        `<div class="metric-box"><span class="metric-label">${l}</span><span class="metric-val">${v}</span></div>`
-    )
-    .join("");
+  ]);
 
-  // 2. Right Top: Live Growing & Animating COT State Transition Graph
-  const liveGraph = sim.getLiveGraphObject();
+  // Cumulative transition graph rewound to viewIdx!
+  const liveGraph = sim.getLiveGraphObject(viewIdx);
+  const localByGlobal = new Map(liveGraph.nodes.map((nd) => [nd.globalId ?? nd.id, nd.id]));
+  const localAct = localByGlobal.get(globalActId) ?? -1;
+  const localPrev = localByGlobal.get(globalPrevId) ?? -1;
+
   const topoSig = `${liveGraph.nodes.length}:${liveGraph.edges.length}`;
   if (!state.cachedSimLayout || state.cachedSimTopoSig !== topoSig) {
     state.cachedSimLayout = computeGraphLayout(liveGraph);
     state.cachedSimTopoSig = topoSig;
   }
+
+  if (
+    state.simSelectedEdge &&
+    !liveGraph.edges.some(
+      (e) =>
+        e.source === state.simSelectedEdge.source && e.target === state.simSelectedEdge.target
+    )
+  ) {
+    state.simSelectedEdge = null;
+  }
+
   const pulseElapsed = perfNow - sim.lastTransitionPerfMs;
   const pulseProgress =
     !isReplay && pulseElapsed >= 0 && pulseElapsed <= 700
@@ -235,82 +384,202 @@ function renderTabSim(perfNow = performance.now()) {
         ? 0.55
         : -1;
 
-  const inspectedId =
+  const inspectedLocalId =
     state.simSelectedNode >= 0 && state.simSelectedNode < liveGraph.nodes.length
       ? state.simSelectedNode
-      : actNodeId;
+      : Math.max(0, localAct);
 
   state.simGraphHits = drawTransitionGraph(
     document.getElementById("canvas-sim-live-graph"),
     liveGraph,
     state.cachedSimLayout,
     {
-      activeNode: actNodeId,
-      prevNode: prevNodeId,
-      selectedNode: inspectedId,
+      activeNode: localAct,
+      prevNode: localPrev,
+      selectedNode: state.simSelectedEdge ? -1 : inspectedLocalId,
+      selectedEdge: state.simSelectedEdge,
       pulseProgress,
       colorByNodeId: true,
-      height: 315,
+      height: 300,
     }
   );
+  renderSimA11yStrip(liveGraph);
 
   document.getElementById("meta-sim-unique").textContent =
     `|V| = ${liveGraph.nodes.length} · |E| = ${liveGraph.edges.length}`;
 
   const dict = I18N[state.lang];
-  document.getElementById("sim-graph-metrics").innerHTML = [
+  renderMetricBoxes("sim-graph-metrics", [
     [dict.mStates, `${liveGraph.nodes.length}`],
     [dict.mEdges, `${liveGraph.edges.length}`],
     [dict.mTrans, `${liveGraph.totalTransitions}`],
     [dict.mOccH, liveGraph.occupancyEntropy.toFixed(2)],
-    [dict.mCondH, liveGraph.conditionalEntropy.toFixed(2)],
-  ]
-    .map(
-      ([l, v]) =>
-        `<div class="metric-box"><span class="metric-label">${l}</span><span class="metric-val">${v}</span></div>`
-    )
-    .join("");
+    [
+      dict.mCondH,
+      liveGraph.conditionalEntropy !== null ? liveGraph.conditionalEntropy.toFixed(2) : "–",
+    ],
+    [
+      dict.mMemGain,
+      liveGraph.markovMemory?.gain !== null ? liveGraph.markovMemory.gain.toFixed(2) : "–",
+    ],
+  ]);
 
-  // 3. Right Bottom: Inspected Node Representative 2D Streamline Thumbnail & Metadata
-  const inspectedNode = liveGraph.nodes[inspectedId];
-  if (inspectedNode) {
-    drawStateThumbnail(document.getElementById("canvas-state-thumb"), inspectedNode, sim.n);
-    const totalFrames = Math.max(
-      1,
-      liveGraph.nodes.reduce((acc, nd) => acc + nd.samples, 0)
+  // Dual Node / Directed-Edge Inspector
+  const inspectorEl = document.getElementById("sim-node-inspector");
+  const afterWrap = document.getElementById("wrap-state-thumb-after");
+  const respWrap = document.getElementById("wrap-sim-edge-resp");
+  const restoreBtn = document.getElementById("btn-restore-node");
+  let highlightTimelineIndices = [];
+
+  if (state.simSelectedEdge) {
+    const edgeObj = liveGraph.edges.find(
+      (e) =>
+        e.source === state.simSelectedEdge.source && e.target === state.simSelectedEdge.target
     );
-    const sharePct = ((100 * inspectedNode.samples) / totalFrames).toFixed(1);
-    const outEdges = liveGraph.edges
-      .filter((e) => e.source === inspectedId)
-      .slice(0, 4)
-      .map((e) => `S${e.target} (${e.weight})`)
-      .join(", ");
-    const lockNote =
-      state.simSelectedNode >= 0
-        ? state.lang === "ja"
-          ? " [固定選択中・再クリックで自動追従]"
-          : " [pinned · click node again to auto-follow]"
-        : state.lang === "ja"
-          ? " [現在状態に自動追従中]"
-          : " [following active state]";
-    const nColor = nodeRankColor(inspectedId);
-    document.getElementById("sim-node-inspector").innerHTML =
-      `<div style="margin-bottom:0.25rem;"><span class="mono-badge" style="background:${nColor};color:#fff;border-color:${nColor};font-weight:700;">Node S${inspectedId}</span>` +
-      `<span style="font-size:0.78rem;color:#64748b;">${lockNote}</span></div>` +
-      `<div>Corners: <code>(${inspectedNode.corners.join(", ")})</code> &nbsp;·&nbsp; ` +
-      `Occupancy: <strong>${inspectedNode.samples}</strong> frames (<strong>${sharePct}%</strong>, ${inspectedNode.runs} visits)</div>` +
-      `<div style="font-size:0.8rem;color:#475569;">Outbound: ${outEdges || "–"}</div>` +
-      `<div class="cot-string" style="margin-top:0.2rem;">${inspectedNode.state}</div>`;
+    const srcNode = liveGraph.nodes[state.simSelectedEdge.source];
+    const dstNode = liveGraph.nodes[state.simSelectedEdge.target];
+    if (edgeObj && srcNode && dstNode) {
+      afterWrap.classList.remove("hidden-block");
+      restoreBtn.classList.add("hidden-block");
+      drawStateThumbnail(
+        document.getElementById("canvas-state-thumb"),
+        srcNode,
+        sim.n,
+        `Before S${srcNode.globalId ?? srcNode.id}`
+      );
+      drawStateThumbnail(
+        document.getElementById("canvas-state-thumb-after"),
+        dstNode,
+        sim.n,
+        `After S${dstNode.globalId ?? dstNode.id}`
+      );
+
+      const srcOut = liveGraph.edges
+        .filter((e) => e.source === edgeObj.source)
+        .reduce((acc, e) => acc + e.weight, 0);
+      const condProb = srcOut > 0 ? (edgeObj.weight / srcOut).toFixed(3) : "1.000";
+      highlightTimelineIndices = edgeObj.occurrences || [];
+
+      clearChildren(inspectorEl);
+      const titleDiv = document.createElement("div");
+      titleDiv.style.fontWeight = "700";
+      titleDiv.textContent = `Transition S${srcNode.globalId ?? srcNode.id} → S${dstNode.globalId ?? dstNode.id}  (count: ${edgeObj.weight}, P = ${condProb})`;
+      const subDiv = document.createElement("div");
+      subDiv.className = "cot-string";
+      subDiv.textContent = `${srcNode.state}  →  ${dstNode.state}`;
+      const occStrip = document.createElement("div");
+      occStrip.className = "pill-strip";
+      for (const occIdx of highlightTimelineIndices.slice(-8)) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "pill-btn";
+        b.textContent = `t=${hist[occIdx].time.toFixed(2)}`;
+        b.addEventListener("click", () => {
+          state.simRunning = false;
+          state.simScrubIndex = occIdx;
+          syncSimToggleBtn();
+          renderTabSim();
+        });
+        occStrip.appendChild(b);
+      }
+      inspectorEl.append(titleDiv, subDiv, occStrip);
+
+      const resp = computeEdgeEventResponse(hist.slice(0, viewIdx + 1), highlightTimelineIndices, 20);
+      if (resp) {
+        respWrap.classList.remove("hidden-block");
+        drawScientificChart(
+          document.getElementById("canvas-sim-edge-resp"),
+          [
+            {
+              x: resp.tauAxis,
+              y: resp.dEnergy.med,
+              yLow: resp.dEnergy.q25,
+              yHigh: resp.dEnergy.q75,
+              color: "#007c83",
+              bandColor: "rgba(0, 124, 131, 0.16)",
+              width: 1.8,
+            },
+          ],
+          {
+            height: 135,
+            xLabel: state.lang === "ja" ? "遷移からの経過時間 τ" : "Elapsed time τ from transition",
+            yLabel: "ΔE(τ)",
+            vLines: [{ x: 0, color: "#dc2626" }],
+          }
+        );
+      } else {
+        respWrap.classList.add("hidden-block");
+      }
+    }
+  } else {
+    afterWrap.classList.add("hidden-block");
+    respWrap.classList.add("hidden-block");
+    restoreBtn.classList.remove("hidden-block");
+    const inspectedNode = liveGraph.nodes[inspectedLocalId];
+    if (inspectedNode) {
+      drawStateThumbnail(document.getElementById("canvas-state-thumb"), inspectedNode, sim.n);
+      const totalFrames = Math.max(
+        1,
+        liveGraph.nodes.reduce((acc, nd) => acc + nd.samples, 0)
+      );
+      const sharePct = ((100 * inspectedNode.samples) / totalFrames).toFixed(1);
+      const outEdges = liveGraph.edges
+        .filter((e) => e.source === inspectedLocalId)
+        .slice(0, 4)
+        .map((e) => `S${liveGraph.nodes[e.target]?.globalId ?? e.target} (${e.weight})`)
+        .join(", ");
+      const gid = inspectedNode.globalId ?? inspectedLocalId;
+      const nColor = nodeRankColor(gid);
+
+      clearChildren(inspectorEl);
+      const topLine = document.createElement("div");
+      topLine.style.marginBottom = "0.25rem";
+      const badge = document.createElement("span");
+      badge.className = "mono-badge";
+      badge.style.background = nColor;
+      badge.style.color = "#fff";
+      badge.style.borderColor = nColor;
+      badge.style.fontWeight = "700";
+      badge.textContent = `Node S${gid}`;
+      const note = document.createElement("span");
+      note.style.fontSize = "0.78rem";
+      note.style.color = "#64748b";
+      note.textContent =
+        state.simSelectedNode >= 0
+          ? state.lang === "ja"
+            ? " [固定選択中・再クリックで自動追従]"
+            : " [pinned · click again to auto-follow]"
+          : state.lang === "ja"
+            ? " [現在状態に自動追従]"
+            : " [following active state]";
+      topLine.append(badge, note);
+
+      const midLine = document.createElement("div");
+      midLine.textContent = `Corners (TL,BL,BR): (${inspectedNode.corners.join(", ")}) · ${inspectedNode.samples} frames (${sharePct}%, ${inspectedNode.runs} visits)`;
+      const outLine = document.createElement("div");
+      outLine.style.fontSize = "0.8rem";
+      outLine.style.color = "#475569";
+      outLine.textContent = `Outbound: ${outEdges || "–"}`;
+      const cotLine = document.createElement("div");
+      cotLine.className = "cot-string";
+      cotLine.style.marginTop = "0.2rem";
+      cotLine.textContent = inspectedNode.state;
+      inspectorEl.append(topLine, midLine, outLine, cotLine);
+    }
   }
 
-  // 4. Bottom Full-Width: Synchronized State Barcode S(t) + E(t), Z(t) Timeline
   state.simTimelineGeom = drawIntegratedSimTimeline(
     document.getElementById("canvas-sim-timeline"),
     hist,
     viewIdx,
-    state.lang
+    state.lang,
+    highlightTimelineIndices
   );
 }
+
+// ---------------------------------------------------------------------------
+// TAB 2: 25-Re Graph Diff, Edge Event Inspector & Topological Regime Atlas
+// ---------------------------------------------------------------------------
 
 function prevValidState(states, idx, policy) {
   for (let i = idx - 1; i >= 0; i--) {
@@ -324,66 +593,112 @@ function prevValidState(states, idx, policy) {
 }
 
 function renderMetricsStrip(containerId, graph) {
-  const el = document.getElementById(containerId);
   const dict = I18N[state.lang];
-  const items = [
+  renderMetricBoxes(containerId, [
     [dict.mStates, `${graph.nodes.length}`],
     [dict.mEdges, `${graph.edges.length}`],
     [dict.mTrans, `${graph.totalTransitions}`],
     [dict.mSkips, `${graph.totalSkipTransitions}`],
     [dict.mOccH, graph.occupancyEntropy.toFixed(3)],
-    [dict.mCondH, graph.conditionalEntropy.toFixed(3)],
-  ];
-  el.innerHTML = items
-    .map(
-      ([lbl, val]) =>
-        `<div class="metric-box"><span class="metric-label">${lbl}</span><span class="metric-val">${val}</span></div>`
-    )
-    .join("");
+    [
+      dict.mCondH,
+      graph.conditionalEntropy !== null ? graph.conditionalEntropy.toFixed(3) : "–",
+    ],
+    [
+      dict.mMemGain,
+      graph.markovMemory?.gain !== null ? graph.markovMemory.gain.toFixed(3) : "–",
+    ],
+  ]);
 }
 
-function renderInspector(elId, unpacked, graph, selectedId, activeId, timeVal) {
+function renderSafeInspector(elId, unpacked, graph, selectedId, activeId, timeVal) {
   const el = document.getElementById(elId);
+  clearChildren(el);
   const showId = selectedId >= 0 && selectedId < graph.nodes.length ? selectedId : activeId;
   if (showId < 0 || showId >= graph.nodes.length) {
-    el.innerHTML = `<strong>t = ${timeVal.toFixed(2)}</strong> — <span class="cot-string">status: unresolved COT frame (${state.errorPolicy})</span>`;
+    const strong = document.createElement("strong");
+    strong.textContent = `t = ${timeVal.toFixed(2)} — `;
+    const span = document.createElement("span");
+    span.className = "cot-string";
+    span.textContent = `status: unresolved COT frame (${state.errorPolicy})`;
+    el.append(strong, span);
     return;
   }
   const nd = graph.nodes[showId];
   const totalValid = Math.max(1, unpacked.n - graph.invalidFrames);
   const share = ((100 * nd.samples) / totalValid).toFixed(1);
-  el.innerHTML =
-    `<div><strong>State S${nd.id}</strong> &nbsp;|&nbsp; corners <code>(${nd.corners.join(", ")})</code> &nbsp;|&nbsp; ` +
-    `occupancy: <strong>${nd.samples}</strong> frames (${share}%, ${nd.exposure.toFixed(2)} time units, ${nd.runs} runs)</div>` +
-    `<div class="cot-string">COT: ${nd.state}</div>`;
+  const cornerText = unpacked.hasCorners ? `(${nd.corners.join(", ")})` : "n/a";
+
+  const line1 = document.createElement("div");
+  const stStrong = document.createElement("strong");
+  stStrong.textContent = `State S${nd.id}`;
+  line1.append(
+    stStrong,
+    `  |  corners (TL,BL,BR): ${cornerText}  |  occupancy: ${nd.samples} frames (${share}%, ${nd.exposure.toFixed(2)} time units, ${nd.runs} runs)`
+  );
+  const line2 = document.createElement("div");
+  line2.className = "cot-string";
+  line2.textContent = `COT: ${nd.state}`;
+  el.append(line1, line2);
+}
+
+function syncSelectedStateRowHighlight() {
+  const tbody = document.querySelector("#table-states-a tbody");
+  if (!tbody) return;
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    const id = parseInt(tr.getAttribute("data-node-id"), 10);
+    tr.classList.toggle("selected-row", id === state.selectedNodeA);
+  });
 }
 
 function renderStateTable(unpacked, graph) {
   const tbody = document.querySelector("#table-states-a tbody");
+  clearChildren(tbody);
   const totalValid = Math.max(1, unpacked.n - graph.invalidFrames);
-  tbody.innerHTML = graph.nodes
-    .map((nd) => {
-      const cls = nd.id === state.selectedNodeA ? 'class="selected-row"' : "";
-      const pct = ((100 * nd.samples) / totalValid).toFixed(2);
-      return (
-        `<tr data-node-id="${nd.id}" ${cls}>` +
-        `<td class="left"><code>S${nd.id}</code></td>` +
-        `<td class="left"><code>(${nd.corners.join(",")})</code></td>` +
-        `<td>${nd.samples}</td>` +
-        `<td>${pct}%</td>` +
-        `<td>${nd.runs}</td>` +
-        `<td>${nd.exposure.toFixed(2)}</td>` +
-        `<td class="left"><code style="font-size:0.78rem">${nd.state}</code></td>` +
-        `</tr>`
-      );
-    })
-    .join("");
-  tbody.querySelectorAll("tr").forEach((tr) => {
-    tr.addEventListener("click", () => {
-      state.selectedNodeA = parseInt(tr.getAttribute("data-node-id"), 10);
+
+  for (const nd of graph.nodes) {
+    const tr = document.createElement("tr");
+    tr.setAttribute("data-node-id", String(nd.id));
+    tr.setAttribute("tabindex", "0");
+    if (nd.id === state.selectedNodeA) tr.classList.add("selected-row");
+
+    const pct = ((100 * nd.samples) / totalValid).toFixed(2);
+    const cells = [
+      { text: `S${nd.id}`, left: true, code: true },
+      { text: unpacked.hasCorners ? `(${nd.corners.join(",")})` : "–", left: true, code: true },
+      { text: `${nd.samples}` },
+      { text: `${pct}%` },
+      { text: `${nd.runs}` },
+      { text: nd.exposure.toFixed(2) },
+      { text: nd.state, left: true, code: true },
+    ];
+    for (const c of cells) {
+      const td = document.createElement("td");
+      if (c.left) td.classList.add("left");
+      if (c.code) {
+        const codeEl = document.createElement("code");
+        codeEl.textContent = c.text;
+        td.appendChild(codeEl);
+      } else {
+        td.textContent = c.text;
+      }
+      tr.appendChild(td);
+    }
+    const selectRow = () => {
+      state.selectedNodeA = nd.id;
+      state.selectedDnsEdge = null;
+      syncSelectedStateRowHighlight();
       renderTab1(false);
+    };
+    tr.addEventListener("click", selectRow);
+    tr.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        selectRow();
+      }
     });
-  });
+    tbody.appendChild(tr);
+  }
 }
 
 let cachedGraphA = null;
@@ -392,8 +707,188 @@ let cachedGraphAKey = "";
 let cachedGraphB = null;
 let cachedLayoutB = null;
 let cachedGraphBKey = "";
+let cachedUnionDiff = null;
+let cachedUnionLayout = null;
+let cachedUnionKey = "";
+
+function renderDnsEdgeInspectorCard(unpA, unpB) {
+  const card = document.getElementById("card-dns-edge-inspector");
+  const sel = state.selectedDnsEdge;
+  if (!sel) {
+    card.classList.add("hidden-block");
+    return;
+  }
+  card.classList.remove("hidden-block");
+  const detailsEl = document.getElementById("dns-edge-details");
+  clearChildren(detailsEl);
+
+  const isB = sel.side === "B";
+  const unp = isB ? unpB : unpA;
+  const graph = sel.side === "union" ? cachedUnionDiff : isB ? cachedGraphB : cachedGraphA;
+  const srcNode = graph.nodes[sel.source];
+  const dstNode = graph.nodes[sel.target];
+  const occ =
+    sel.side === "union"
+      ? sel.edge.occurrencesA?.length
+        ? sel.edge.occurrencesA
+        : sel.edge.occurrencesB || []
+      : sel.edge.occurrences || [];
+  const occIsB = sel.side === "union" && !sel.edge.occurrencesA?.length;
+  const targetUnp = occIsB ? unpB : unp;
+
+  const headerLine = document.createElement("div");
+  headerLine.style.fontWeight = "700";
+  const tag = sel.side === "union" ? `Union (${sel.edge.membership})` : `Series ${sel.side}`;
+  headerLine.textContent = `[${tag}]  ${srcNode?.state || sel.source}  →  ${dstNode?.state || sel.target}   (transitions: ${sel.edge.weight})`;
+
+  const occStrip = document.createElement("div");
+  occStrip.className = "pill-strip";
+  for (const idx of occ.slice(0, 14)) {
+    const tOcc = targetUnp.t0 + idx * targetUnp.dt;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pill-btn";
+    btn.textContent = `t=${tOcc.toFixed(2)}`;
+    btn.addEventListener("click", () => {
+      const frac = idx / Math.max(1, targetUnp.n - 1);
+      state.cursorIndex = Math.round(frac * (unpA.n - 1));
+      renderTab1(false);
+    });
+    occStrip.appendChild(btn);
+  }
+  detailsEl.append(headerLine, occStrip);
+
+  const resp = computeEdgeEventResponse(targetUnp, occ, 30);
+  if (resp) {
+    drawScientificChart(
+      document.getElementById("canvas-dns-edge-energy"),
+      [
+        {
+          x: resp.tauAxis,
+          y: resp.dEnergy.med,
+          yLow: resp.dEnergy.q25,
+          yHigh: resp.dEnergy.q75,
+          color: "#007c83",
+          bandColor: "rgba(0, 124, 131, 0.15)",
+          width: 1.8,
+        },
+      ],
+      {
+        height: 175,
+        xLabel: "Elapsed time τ around transition",
+        yLabel: `ΔE(τ) (n=${resp.usedEvents})`,
+        vLines: [{ x: 0, color: "#dc2626" }],
+      }
+    );
+    drawScientificChart(
+      document.getElementById("canvas-dns-edge-enstrophy"),
+      [
+        {
+          x: resp.tauAxis,
+          y: resp.dEnstrophy.med,
+          yLow: resp.dEnstrophy.q25,
+          yHigh: resp.dEnstrophy.q75,
+          color: "#c47a1c",
+          bandColor: "rgba(196, 122, 28, 0.15)",
+          width: 1.8,
+        },
+      ],
+      {
+        height: 175,
+        xLabel: "Elapsed time τ around transition",
+        yLabel: `ΔZ(τ) (n=${resp.usedEvents})`,
+        vLines: [{ x: 0, color: "#dc2626" }],
+      }
+    );
+  } else {
+    const msg = targetUnp.hasObservables
+      ? "Insufficient interior window around transition"
+      : "No physical energy/enstrophy column in this series";
+    drawScientificChart(document.getElementById("canvas-dns-edge-energy"), [], {
+      height: 175,
+      emptyMessage: msg,
+    });
+    drawScientificChart(document.getElementById("canvas-dns-edge-enstrophy"), [], {
+      height: 175,
+      emptyMessage: msg,
+    });
+  }
+}
+
+function renderRegimeAtlasPanels(unpA, graphA) {
+  const atlas = ensurePresetAtlas();
+  if (atlas) {
+    const reA = /^\d+$/.test(state.keyA) ? parseInt(state.keyA, 10) : null;
+    const reB = /^\d+$/.test(state.keyB) ? parseInt(state.keyB, 10) : null;
+    state.heatmapGeom = drawJsDivergenceHeatmap(
+      document.getElementById("canvas-js-heatmap"),
+      atlas.matrix,
+      atlas.reList,
+      { activeReA: reA, activeReB: reB, height: 295, lang: state.lang }
+    );
+    drawScientificChart(
+      document.getElementById("canvas-markov-memory"),
+      [
+        {
+          x: atlas.reList,
+          y: atlas.h1Arr,
+          color: "#176a97",
+          width: 1.9,
+          points: true,
+          pointRadius: 2.8,
+        },
+        {
+          x: atlas.reList,
+          y: atlas.memArr,
+          color: "#c2410c",
+          width: 1.9,
+          points: true,
+          pointRadius: 2.8,
+        },
+      ],
+      {
+        height: 185,
+        xLabel: "Reynolds number Re",
+        yLabel: "Jump bits",
+        xDomain: [13950, 16050],
+        highlightX: reA,
+      }
+    );
+  }
+
+  const surv = computeDwellSurvival(graphA, 4);
+  if (surv.length > 0) {
+    const palette = ["#007c83", "#176a97", "#c47a1c", "#6b4c9a"];
+    document.getElementById("meta-dwell-cv").textContent = surv
+      .slice(0, 2)
+      .map((s) => `S${s.nodeId} CV=${s.cv.toFixed(2)}`)
+      .join(" · ");
+    drawScientificChart(
+      document.getElementById("canvas-dwell-survival"),
+      surv.map((s, idx) => ({
+        x: s.x,
+        y: s.y,
+        color: palette[idx % palette.length],
+        width: 1.7,
+      })),
+      {
+        height: 165,
+        xLabel: state.lang === "ja" ? "滞在時間 τ (時間単位)" : "Dwell duration τ (flow time units)",
+        yLabel: "P(dwell ≥ τ)",
+        yDomain: [0, 1.05],
+      }
+    );
+  } else {
+    document.getElementById("meta-dwell-cv").textContent = "steady / single run";
+    drawScientificChart(document.getElementById("canvas-dwell-survival"), [], {
+      height: 165,
+      emptyMessage: "Fewer than 3 visits per state (steady or single-run trajectory)",
+    });
+  }
+}
 
 function renderTab1(rebuildGraphs = true) {
+  if (state.activeTab !== "panel-graph") return;
   const unpA = getUnpacked(state.keyA);
   const unpB = getUnpacked(state.keyB);
   if (!unpA || !unpB) return;
@@ -407,6 +902,8 @@ function renderTab1(rebuildGraphs = true) {
     renderMetricsStrip("metrics-a", cachedGraphA);
     renderStateTable(unpA, cachedGraphA);
     document.getElementById("meta-graph-a").textContent = unpA.label;
+  } else {
+    syncSelectedStateRowHighlight();
   }
 
   const gKeyB = `${state.keyB}:${state.errorPolicy}`;
@@ -419,13 +916,33 @@ function renderTab1(rebuildGraphs = true) {
     document.getElementById("meta-graph-b").textContent = unpB.label;
   }
 
-  const idxA = Math.min(unpA.n - 1, Math.max(0, state.cursorIndex));
-  const idxB = Math.min(unpB.n - 1, Math.floor((idxA / Math.max(1, unpA.n - 1)) * (unpB.n - 1)));
-  const tNow = unpA.t0 + idxA * unpA.dt;
+  const uKey = `${gKeyA}||${gKeyB}`;
+  if (rebuildGraphs || cachedUnionKey !== uKey) {
+    cachedUnionDiff = buildUnionGraphDiff(cachedGraphA, cachedGraphB);
+    cachedUnionLayout = computeGraphLayout(cachedUnionDiff);
+    cachedUnionKey = uKey;
+  }
 
-  document.getElementById("time-readout").textContent = `t = ${tNow.toFixed(2)} (${idxA + 1}/${unpA.n})`;
+  const sideWrap = document.getElementById("side-by-side-graphs");
+  const unionCard = document.getElementById("union-diff-card");
+  if (state.graphView === "union") {
+    sideWrap.classList.add("hidden-block");
+    unionCard.classList.remove("hidden-block");
+  } else {
+    sideWrap.classList.remove("hidden-block");
+    unionCard.classList.add("hidden-block");
+  }
+
+  const idxA = Math.min(unpA.n - 1, Math.max(0, state.cursorIndex));
+  const frac = idxA / Math.max(1, unpA.n - 1);
+  const idxB = Math.min(unpB.n - 1, Math.round(frac * (unpB.n - 1)));
+  const tNowA = unpA.t0 + idxA * unpA.dt;
+  const tNowB = unpB.t0 + idxB * unpB.dt;
+
+  document.getElementById("time-readout").textContent =
+    `t_A = ${tNowA.toFixed(2)} (${idxA + 1}/${unpA.n})`;
   const slider = document.getElementById("slider-time");
-  slider.max = String(unpA.n - 1);
+  slider.max = String(Math.max(1, unpA.n - 1));
   slider.value = String(idxA);
 
   const actA = unpA.states[idxA];
@@ -433,37 +950,78 @@ function renderTab1(rebuildGraphs = true) {
   const actB = unpB.states[idxB];
   const prevB = actB >= 0 ? prevValidState(unpB.states, idxB, state.errorPolicy) : -1;
 
-  state.hitTargetsA = drawTransitionGraph(
-    document.getElementById("canvas-graph-a"),
-    cachedGraphA,
-    cachedLayoutA,
-    { activeNode: actA, prevNode: prevA, selectedNode: state.selectedNodeA, height: 320 }
-  );
-  state.hitTargetsB = drawTransitionGraph(
-    document.getElementById("canvas-graph-b"),
-    cachedGraphB,
-    cachedLayoutB,
-    { activeNode: actB, prevNode: prevB, selectedNode: state.selectedNodeB, height: 320 }
-  );
+  if (state.graphView === "side") {
+    state.hitTargetsA = drawTransitionGraph(
+      document.getElementById("canvas-graph-a"),
+      cachedGraphA,
+      cachedLayoutA,
+      {
+        activeNode: actA,
+        prevNode: prevA,
+        selectedNode: state.selectedNodeA,
+        selectedEdge: state.selectedDnsEdge?.side === "A" ? state.selectedDnsEdge : null,
+        height: 320,
+      }
+    );
+    state.hitTargetsB = drawTransitionGraph(
+      document.getElementById("canvas-graph-b"),
+      cachedGraphB,
+      cachedLayoutB,
+      {
+        activeNode: actB,
+        prevNode: prevB,
+        selectedNode: state.selectedNodeB,
+        selectedEdge: state.selectedDnsEdge?.side === "B" ? state.selectedDnsEdge : null,
+        height: 320,
+      }
+    );
+    renderSafeInspector("inspector-a", unpA, cachedGraphA, state.selectedNodeA, actA, tNowA);
+    renderSafeInspector("inspector-b", unpB, cachedGraphB, state.selectedNodeB, actB, tNowB);
+  } else {
+    state.hitTargetsUnion = drawUnionDiffGraph(
+      document.getElementById("canvas-union-graph"),
+      cachedUnionDiff,
+      cachedUnionLayout,
+      {
+        selectedEdge: state.selectedDnsEdge?.side === "union" ? state.selectedDnsEdge : null,
+        height: 335,
+      }
+    );
+    const jsdStr =
+      cachedUnionDiff.jsDivergence !== null ? cachedUnionDiff.jsDivergence.toFixed(4) : "–";
+    document.getElementById("meta-union-jsd").textContent = `JSD(A ∥ B) = ${jsdStr} bits`;
+    renderMetricBoxes("union-metrics", [
+      ["Union States |V_A ∪ V_B|", `${cachedUnionDiff.nodes.length}`],
+      ["Shared States", `${cachedUnionDiff.sharedNodes}`],
+      ["A-Only / B-Only States", `${cachedUnionDiff.onlyANodes} / ${cachedUnionDiff.onlyBNodes}`],
+      ["Shared Edges", `${cachedUnionDiff.sharedEdges}`],
+      ["A-Only / B-Only Edges", `${cachedUnionDiff.onlyAEdges} / ${cachedUnionDiff.onlyBEdges}`],
+      ["JS Divergence (bits)", jsdStr],
+    ]);
+    const uInsp = document.getElementById("union-inspector");
+    uInsp.textContent =
+      state.lang === "ja"
+        ? `${unpA.label} と ${unpB.label} の正準 COT ラベル統合グラフ。有向辺をクリックすると遷移前後のエネルギー・エンストロフィー応答を表示します。`
+        : `Canonical COT state-label union comparing ${unpA.label} vs. ${unpB.label}. Click any directed edge to inspect occurrence times and ΔE(τ), ΔZ(τ) responses.`;
+  }
 
-  renderInspector("inspector-a", unpA, cachedGraphA, state.selectedNodeA, actA, tNow);
-  renderInspector("inspector-b", unpB, cachedGraphB, state.selectedNodeB, actB, tNow);
+  renderDnsEdgeInspectorCard(unpA, unpB);
 
   drawCavitySchematic(
     document.getElementById("canvas-cavity-a"),
     {
-      time: tNow,
+      time: tNowA,
       nodeId: actA,
-      corners: actA >= 0 ? cachedGraphA.nodes[actA].corners : [-1, -1, -1],
+      corners: actA >= 0 && unpA.hasCorners ? cachedGraphA.nodes[actA].corners : [-1, -1, -1],
     },
     state.lang
   );
   drawCavitySchematic(
     document.getElementById("canvas-cavity-b"),
     {
-      time: unpB.t0 + idxB * unpB.dt,
+      time: tNowB,
       nodeId: actB,
-      corners: actB >= 0 ? cachedGraphB.nodes[actB].corners : [-1, -1, -1],
+      corners: actB >= 0 && unpB.hasCorners ? cachedGraphB.nodes[actB].corners : [-1, -1, -1],
     },
     state.lang
   );
@@ -472,11 +1030,20 @@ function renderTab1(rebuildGraphs = true) {
     document.getElementById("canvas-scrubber"),
     unpA,
     unpB,
-    tNow
+    frac
   );
+
+  if (rebuildGraphs) {
+    renderRegimeAtlasPanels(unpA, cachedGraphA);
+  }
 }
 
+// ---------------------------------------------------------------------------
+// TAB 3: Symbolic Recurrence & Strictly Held-Out Harmonic Diagnostics
+// ---------------------------------------------------------------------------
+
 function renderTab2() {
+  if (state.activeTab !== "panel-period" || !state.summaryData) return;
   const cases = state.summaryData.cases;
   const reArr = cases.map((c) => c.reynolds);
   const sH3 = cases.map((c) => c.harmonic.test_skill_H3);
@@ -487,6 +1054,8 @@ function renderTab2() {
   const currentUnp = getUnpacked(state.periodKey);
   const activeReNum = /^\d+$/.test(state.periodKey) ? parseInt(state.periodKey, 10) : null;
 
+  // Dynamic lower bound so negative recurrence (e.g. Re=15950 R_phi = -0.042) is never clipped (fixes Codex F26)
+  const minAcrossY = Math.min(-0.06, ...rPhi, ...sH3, ...sH6, ...sH12) - 0.02;
   state.acrossChartGeom = drawScientificChart(
     document.getElementById("canvas-across-re"),
     [
@@ -500,7 +1069,7 @@ function renderTab2() {
       xLabel: state.lang === "ja" ? "Reynolds 数 Re" : "Reynolds number Re",
       yLabel: state.lang === "ja" ? "S_H / 再帰一致度 R_φ" : "Skill S_H / Recurrence R_φ",
       xDomain: [13950, 16050],
-      yDomain: [-0.02, 1.05],
+      yDomain: [minAcrossY, 1.05],
       highlightX: activeReNum,
     }
   );
@@ -508,102 +1077,139 @@ function renderTab2() {
   if (!currentUnp) return;
   document.getElementById("meta-period-series").textContent = currentUnp.label;
 
-  const maxSpan = Math.max(2.0, (currentUnp.n * currentUnp.dt) / 4.2);
+  const maxSpan = Math.max(2.0, (currentUnp.n * currentUnp.dt) / 4.0);
   const maxP = Math.min(state.maxLag, maxSpan);
   const minP = Math.min(2.0, maxP * 0.35);
-  const lagStride = currentUnp.n >= 15000 ? 2 : 1;
-  const rec = symbolicRecurrenceCurve(
-    currentUnp.states,
-    currentUnp.nodes.length,
-    currentUnp.dt,
-    minP,
-    maxP,
-    lagStride
-  );
-  const obsDt = currentUnp.dt * currentUnp.obsStride;
-  const numDiag = numericAcfAndPsd(currentUnp.energy, obsDt, minP, maxP);
-  const indSpec = indicatorSpectrum(currentUnp.states, currentUnp.nodes.length, currentUnp.dt);
 
-  let bestSpecF = 1 / Math.max(1.0, maxP * 0.5);
-  let bestSpecPow = -1;
-  for (let i = 1; i < indSpec.frequency.length; i++) {
-    const f = indSpec.frequency[i];
-    if (f >= 1.0 / Math.max(2.5, maxP) && f <= 0.5 / currentUnp.dt && indSpec.power[i] > bestSpecPow) {
-      bestSpecPow = indSpec.power[i];
-      bestSpecF = f;
-    }
-  }
+  // Full integer-lag recurrence curve (lagStride = 1, memoized; fixes Codex F13 & Claude F13)
+  const rec = getCachedRecurrence(state.periodKey, currentUnp, minP, maxP);
+  const minCov =
+    rec.coverage.length > 0 ? Math.min(...rec.coverage) : 0;
+  document.getElementById("meta-rec-coverage").textContent =
+    rec.coverage.length > 0
+      ? `pair coverage ≥ ${(100 * minCov).toFixed(1)}%`
+      : "single-state / short series";
+
+  // Strictly training-only carrier estimation (reuses precomputed 50% carrier only when trainSplit === 0.5 and H === 6; fixes Codex F12)
   const presetCase = activeReNum ? cases.find((c) => c.reynolds === activeReNum) : null;
-  const carrierT = presetCase?.harmonic?.carrier_period || +(1.0 / bestSpecF).toFixed(4);
+  let carrierT = NaN;
+  if (presetCase && Math.abs(state.trainSplit - 0.5) < 1e-6 && state.harmonics <= 12) {
+    carrierT = presetCase.harmonic.carrier_period;
+  } else {
+    const est = estimateTrainingCarrier(
+      currentUnp.states,
+      currentUnp.nodes.length,
+      currentUnp.dt,
+      {
+        trainFraction: state.trainSplit,
+        minPeriod: minP,
+        maxPeriod: Math.min(24.0, maxP),
+        harmonics: state.harmonics,
+      }
+    );
+    carrierT = est.carrierPeriod;
+  }
 
-  drawScientificChart(
-    document.getElementById("canvas-recurrence"),
-    [{ x: rec.periods, y: rec.scores, color: "#007c83", width: 1.6 }],
-    {
+  if (currentUnp.nodes.length < 2 || !rec.periods.length) {
+    drawScientificChart(document.getElementById("canvas-recurrence"), [], {
       height: 225,
-      xLabel:
-        state.lang === "ja" ? "ラグ / 周期候補 (無次元時間)" : "Lag / candidate period (flow time units)",
-      yLabel: "R_ℓ",
-      xDomain: [minP, maxP],
-      vLines: [{ x: carrierT, color: "#c2410c" }],
-      markers: rec.peaks
-        .slice(0, 3)
-        .map((p) => ({ x: p.period, y: p.score, color: "#0f172a", r: 3.8 })),
-    }
-  );
+      emptyMessage:
+        currentUnp.nodes.length < 2
+          ? "Steady trajectory (1 topological state): recurrence undefined"
+          : "Series shorter than 4 candidate cycles",
+    });
+  } else {
+    drawScientificChart(
+      document.getElementById("canvas-recurrence"),
+      [{ x: rec.periods, y: rec.scores, color: "#007c83", width: 1.6 }],
+      {
+        height: 225,
+        xLabel:
+          state.lang === "ja"
+            ? "ラグ / 周期候補 (無次元時間)"
+            : "Lag / candidate period (flow time units)",
+        yLabel: "R_ℓ",
+        xDomain: [minP, maxP],
+        vLines: Number.isFinite(carrierT) ? [{ x: carrierT, color: "#c2410c" }] : [],
+        markers: rec.peaks
+          .slice(0, 3)
+          .map((p) => ({ x: p.period, y: p.score, color: "#0f172a", r: 3.8 })),
+      }
+    );
+  }
 
-  drawScientificChart(
-    document.getElementById("canvas-acf"),
-    [{ x: numDiag.acfPeriods, y: numDiag.acfScores, color: "#ad4b22", width: 1.6 }],
-    {
+  const obsDt = currentUnp.dt * currentUnp.obsStride;
+  const numDiag = currentUnp.hasObservables
+    ? numericAcfAndPsd(currentUnp.energy, obsDt, minP, maxP)
+    : { available: false, acfPeaks: [] };
+
+  if (!currentUnp.hasObservables || !numDiag.available) {
+    drawScientificChart(document.getElementById("canvas-acf"), [], {
       height: 225,
-      xLabel:
-        state.lang === "ja" ? "ラグ / 周期候補 (無次元時間)" : "Lag / candidate period (flow time units)",
-      yLabel: "Energy ACF C_ℓ",
-      xDomain: [minP, maxP],
-      vLines: [{ x: carrierT, color: "#c2410c" }],
-      markers: numDiag.acfPeaks
-        .slice(0, 3)
-        .map((p) => ({ x: p.period, y: p.score, color: "#0f172a", r: 3.8 })),
-    }
-  );
+      emptyMessage:
+        state.lang === "ja"
+          ? "このファイルには物理エネルギー列が含まれていません（人工信号は補完しません）"
+          : "No physical energy column in this file (no synthetic signal substituted)",
+    });
+  } else {
+    drawScientificChart(
+      document.getElementById("canvas-acf"),
+      [{ x: numDiag.acfPeriods, y: numDiag.acfScores, color: "#ad4b22", width: 1.6 }],
+      {
+        height: 225,
+        xLabel:
+          state.lang === "ja"
+            ? "ラグ / 周期候補 (無次元時間)"
+            : "Lag / candidate period (flow time units)",
+        yLabel: "Energy ACF C_ℓ",
+        xDomain: [minP, maxP],
+        vLines: Number.isFinite(carrierT) ? [{ x: carrierT, color: "#c2410c" }] : [],
+        markers: numDiag.acfPeaks
+          .slice(0, 3)
+          .map((p) => ({ x: p.period, y: p.score, color: "#0f172a", r: 3.8 })),
+      }
+    );
+  }
 
+  const indSpec = indicatorSpectrum(currentUnp.states, currentUnp.nodes.length, currentUnp.dt);
   const fMaxPlot = activeReNum ? 0.5 : Math.min(2.0, 0.5 / Math.max(0.01, currentUnp.dt));
   const normBand = (freqArr, powArr) => {
+    if (!freqArr || !powArr || !freqArr.length) return { x: [], y: [] };
     let mx = 0;
     const xs = [];
     const ys = [];
     for (let i = 1; i < freqArr.length; i++) {
-      if (freqArr[i] >= 0.02 && freqArr[i] <= fMaxPlot) {
-        if (powArr[i] > mx) mx = powArr[i];
-      }
+      if (freqArr[i] >= 0.02 && freqArr[i] <= fMaxPlot && powArr[i] > mx) mx = powArr[i];
     }
-    const scale = mx > 0 ? 1 / mx : 1;
+    if (mx <= 0) return { x: [], y: [] };
     for (let i = 1; i < freqArr.length; i++) {
       if (freqArr[i] >= 0.02 && freqArr[i] <= fMaxPlot) {
         xs.push(freqArr[i]);
-        ys.push(powArr[i] * scale);
+        ys.push(powArr[i] / mx);
       }
     }
     return { x: xs, y: ys };
   };
   const cotBand = normBand(indSpec.frequency, indSpec.power);
-  const enBand = normBand(numDiag.psdFreq, numDiag.psdPower);
+  const availBand = normBand(indSpec.frequency, indSpec.availabilityPower);
+  const specSeries = [];
+  if (cotBand.x.length) specSeries.push({ x: cotBand.x, y: cotBand.y, color: "#176a97", width: 1.5 });
+  if (currentUnp.hasObservables && numDiag.available) {
+    const enBand = normBand(numDiag.psdFreq, numDiag.psdPower);
+    if (enBand.x.length) specSeries.push({ x: enBand.x, y: enBand.y, color: "#c47a1c", width: 1.4 });
+  }
+  if (availBand.x.length) {
+    specSeries.push({ x: availBand.x, y: availBand.y, color: "#94a3b8", width: 1.1, dashed: true });
+  }
 
-  drawScientificChart(
-    document.getElementById("canvas-spectra"),
-    [
-      { x: cotBand.x, y: cotBand.y, color: "#176a97", width: 1.5 },
-      { x: enBand.x, y: enBand.y, color: "#c47a1c", width: 1.4 },
-    ],
-    {
-      height: 230,
-      xLabel: state.lang === "ja" ? "周波数 f (1 / 時間単位)" : "Frequency f (inverse flow time)",
-      yLabel: state.lang === "ja" ? "正規化パワー" : "Normalized power",
-      xDomain: [0.02, fMaxPlot],
-      yDomain: [-0.02, 1.06],
-    }
-  );
+  drawScientificChart(document.getElementById("canvas-spectra"), specSeries, {
+    height: 230,
+    xLabel: state.lang === "ja" ? "周波数 f (1 / 時間単位)" : "Frequency f (inverse flow time)",
+    yLabel: state.lang === "ja" ? "正規化パワー" : "Normalized power",
+    xDomain: [0.02, fMaxPlot],
+    yDomain: [-0.02, 1.06],
+    emptyMessage: specSeries.length ? "" : "Insufficient symbolic variability for spectrum",
+  });
 
   const liveHarm = evaluateHarmonicPhaseSkill(
     currentUnp.states,
@@ -616,99 +1222,165 @@ function renderTab2() {
   const topRec = rec.peaks[0]
     ? `${rec.peaks[0].period.toFixed(2)} (${rec.peaks[0].score.toFixed(3)})`
     : "none";
-  const topAcf = numDiag.acfPeaks[0]
-    ? `${numDiag.acfPeaks[0].period.toFixed(2)} (${numDiag.acfPeaks[0].score.toFixed(3)})`
-    : "none";
+  const topAcf =
+    currentUnp.hasObservables && numDiag.acfPeaks?.[0]
+      ? `${numDiag.acfPeaks[0].period.toFixed(2)} (${numDiag.acfPeaks[0].score.toFixed(3)})`
+      : "unavailable";
 
-  let recAtCarrier = 0;
-  let bestDiff = Infinity;
-  for (let i = 0; i < rec.periods.length; i++) {
-    const d = Math.abs(rec.periods[i] - carrierT);
-    if (d < bestDiff) {
-      bestDiff = d;
-      recAtCarrier = rec.scores[i];
+  let recAtCarrier = NaN;
+  if (Number.isFinite(carrierT) && rec.periods.length) {
+    let bestDiff = Infinity;
+    let bestScore = NaN;
+    for (let i = 0; i < rec.periods.length; i++) {
+      const d = Math.abs(rec.periods[i] - carrierT);
+      if (d < bestDiff && Number.isFinite(rec.scores[i])) {
+        bestDiff = d;
+        bestScore = rec.scores[i];
+      }
     }
+    if (bestDiff <= 0.55 * currentUnp.dt) recAtCarrier = bestScore;
   }
 
-  document.getElementById("harmonic-live-metrics").innerHTML = [
-    [state.lang === "ja" ? "搬送周期候補 T₀" : "Carrier Candidate T₀", carrierT.toFixed(3)],
+  renderMetricBoxes("harmonic-live-metrics", [
+    [
+      state.lang === "ja" ? "学習推定搬送周期 T₀" : "Training Carrier T₀",
+      Number.isFinite(carrierT) ? carrierT.toFixed(3) : "unavailable",
+    ],
     [
       state.lang === "ja"
         ? `後半 Brier skill (H=${state.harmonics})`
         : `Held-Out Skill (H=${state.harmonics})`,
-      Number.isFinite(liveHarm.testSkill) ? liveHarm.testSkill.toFixed(3) : "–",
+      liveHarm.status === "ok" && Number.isFinite(liveHarm.testSkill)
+        ? liveHarm.testSkill.toFixed(3)
+        : `unavailable (${liveHarm.reason || "n/a"})`,
     ],
-    [state.lang === "ja" ? "搬送周期での R_φ" : "Carrier Recurrence R_φ", recAtCarrier.toFixed(3)],
+    [
+      state.lang === "ja" ? "搬送周期での R_φ" : "Carrier Recurrence R_φ",
+      Number.isFinite(recAtCarrier) ? recAtCarrier.toFixed(3) : "unavailable",
+    ],
     [state.lang === "ja" ? "最大再帰ピーク" : "Top Recurrence Peak", topRec],
     [state.lang === "ja" ? "最大 Energy ACF" : "Top Energy ACF Peak", topAcf],
     [
       state.lang === "ja" ? "学習 / 評価フレーム" : "Train / Test Valid",
       `${liveHarm.trainObserved || 0} / ${liveHarm.testObserved || 0}`,
     ],
-  ]
-    .map(
-      ([l, v]) =>
-        `<div class="metric-box"><span class="metric-label">${l}</span><span class="metric-val">${v}</span></div>`
-    )
-    .join("");
+  ]);
 }
 
+// ---------------------------------------------------------------------------
+// TAB 4: Predictive Information (Honest Missingness & Block Support)
+// ---------------------------------------------------------------------------
+
 function renderTab3() {
+  if (state.activeTab !== "panel-dependence") return;
   const unp = getUnpacked(state.teKey);
   if (!unp) return;
+
+  // Sync mode options availability cleanly
+  const modeSel = document.getElementById("select-te-mode");
+  for (const opt of modeSel.options) {
+    if (opt.value === "corners") opt.disabled = !unp.hasCorners;
+    else opt.disabled = !unp.hasObservables || unp.enstrophy.length < 16;
+  }
+  if (state.teMode === "corners" && !unp.hasCorners && unp.hasObservables) {
+    state.teMode = "quant4";
+    modeSel.value = "quant4";
+  } else if (state.teMode !== "corners" && (!unp.hasObservables || unp.enstrophy.length < 16) && unp.hasCorners) {
+    state.teMode = "corners";
+    modeSel.value = "corners";
+  }
+
+  const unavailableCorners = state.teMode === "corners" && !unp.hasCorners;
+  const unavailableObs =
+    state.teMode !== "corners" && (!unp.hasObservables || unp.enstrophy.length < 16);
+  if (unavailableCorners || unavailableObs) {
+    drawScientificChart(document.getElementById("canvas-live-te"), [], {
+      height: 245,
+      emptyMessage: unavailableCorners
+        ? "No corner codes (c0, c1, c2) in this series"
+        : "No physical energy & enstrophy columns in this series",
+    });
+    renderMetricBoxes("te-live-summary", [
+      ["Status", unavailableCorners ? "Corners unavailable" : "Observables unavailable"],
+    ]);
+    renderPrecomputedDependencePanels();
+    return;
+  }
 
   let seriesA;
   let seriesB;
   let nBins = 4;
-  let labelFwd = "c0 → c1";
-  let labelRev = "c1 → c0";
+  let labelFwd = "c0 (TL) → c1 (BL)";
+  let labelRev = "c1 (BL) → c0 (TL)";
+  let evalSpanDesc = "";
   const horizons = [1, 5, 10, 20, 30, 50, 80];
 
   if (state.teMode === "corners") {
-    const startIdx = unp.n >= 2000 ? Math.floor(unp.n * 0.75) : 0;
+    const isHeldOut = unp.n >= 2000;
+    const startIdx = isHeldOut ? Math.floor(unp.n * 0.75) : 0;
     seriesA = unp.c0.subarray(startIdx);
     seriesB = unp.c1.subarray(startIdx);
     nBins = 4;
+    evalSpanDesc = isHeldOut
+      ? `held-out suffix [${startIdx}, ${unp.n}) (${seriesA.length} frames)`
+      : `exploratory full series [0, ${unp.n}) (<2000 frames)`;
   } else {
     const bins = state.teMode === "quant3" ? 3 : state.teMode === "quant6" ? 6 : 4;
     nBins = bins;
-    const obsLen = unp.energy.length;
+    const obsLen = Math.min(unp.energy.length, unp.enstrophy.length);
     const mask = new Uint8Array(obsLen);
     for (let i = 0; i < obsLen; i++) {
       const fIdx = Math.min(unp.n - 1, i * unp.obsStride);
-      mask[i] = unp.states[fIdx] >= 0 ? 1 : 0;
+      mask[i] =
+        unp.states[fIdx] >= 0 &&
+        Number.isFinite(unp.energy[i]) &&
+        Number.isFinite(unp.enstrophy[i])
+          ? 1
+          : 0;
     }
-    const trainEnd = Math.max(10, Math.floor(obsLen * 0.45));
-    const testStart = obsLen >= 1000 ? Math.floor(obsLen * 0.72) : 0;
-    const qE = quantizeSeriesByTrainQuantiles(unp.energy, bins, mask, trainEnd);
-    const qZ = quantizeSeriesByTrainQuantiles(unp.enstrophy, bins, mask, trainEnd);
-    seriesA = qE.subarray(testStart);
-    seriesB = qZ.subarray(testStart);
+    const isHeldOut = obsLen >= 1000;
+    const trainEnd = isHeldOut ? Math.floor(obsLen * 0.45) : obsLen;
+    const testStart = isHeldOut ? Math.floor(obsLen * 0.75) : 0;
+    const qE = quantizeSeriesByTrainQuantiles(unp.energy.subarray(0, obsLen), bins, mask, trainEnd);
+    const qZ = quantizeSeriesByTrainQuantiles(unp.enstrophy.subarray(0, obsLen), bins, mask, trainEnd);
+    seriesA = qE.quantized.subarray(testStart);
+    seriesB = qZ.quantized.subarray(testStart);
     labelFwd = `Energy → Enstrophy (${bins} bins)`;
     labelRev = `Enstrophy → Energy (${bins} bins)`;
+    evalSpanDesc = isHeldOut
+      ? `held-out suffix [${testStart}, ${obsLen}) · quantiles from [0, ${trainEnd})`
+      : `exploratory full series [0, ${obsLen}) (<1000 obs)`;
   }
 
+  document.getElementById("meta-te-eval-span").textContent = evalSpanDesc;
+
+  const sampleDt = state.teMode === "corners" ? unp.dt : unp.dt * unp.obsStride;
   const effDelay =
     state.teMode === "corners"
       ? state.teDelay
       : Math.max(1, Math.round(state.teDelay / unp.obsStride));
-  const effHorizons =
+  const rawH =
     state.teMode === "corners"
-      ? horizons.filter((h) => h < seriesA.length * 0.25)
-      : horizons
-          .map((h) => Math.max(1, Math.round(h / unp.obsStride)))
-          .filter((h) => h < seriesA.length * 0.25);
-  const safeHorizons = effHorizons.length ? effHorizons : [1, 2, 4];
-  const physHorizons =
-    state.teMode === "corners"
-      ? safeHorizons.map((h) => +(h * unp.dt).toFixed(3))
-      : safeHorizons.map((h) => +(h * unp.dt * unp.obsStride).toFixed(3));
+      ? horizons
+      : [...new Set(horizons.map((h) => Math.max(1, Math.round(h / unp.obsStride))))];
+  const effHorizons = rawH.filter((h) => h + (state.teHistory - 1) * effDelay + 8 < seriesA.length);
 
+  if (!effHorizons.length) {
+    drawScientificChart(document.getElementById("canvas-live-te"), [], {
+      height: 245,
+      emptyMessage: "Series too short for requested history k and delay τ",
+    });
+    renderMetricBoxes("te-live-summary", [["Status", "Insufficient samples for TE window"]]);
+    renderPrecomputedDependencePanels();
+    return;
+  }
+
+  const physHorizons = effHorizons.map((h) => +(h * sampleDt).toFixed(4));
   const resFwd = discreteTransferEntropyWithNull(seriesA, seriesB, {
     nBins,
     history: state.teHistory,
     delay: effDelay,
-    horizons: safeHorizons,
+    horizons: effHorizons,
     blockSize: state.teBlock,
     surrogates: 49,
     seed: 42,
@@ -717,48 +1389,66 @@ function renderTab3() {
     nBins,
     history: state.teHistory,
     delay: effDelay,
-    horizons: safeHorizons,
+    horizons: effHorizons,
     blockSize: state.teBlock,
     surrogates: 49,
     seed: 142,
   });
 
-  drawScientificChart(
-    document.getElementById("canvas-live-te"),
-    [
-      { x: physHorizons, y: resFwd.observed, color: "#007c83", width: 2.0, points: true },
-      { x: physHorizons, y: resFwd.nullMean, color: "#007c83", width: 1.2, dashed: true },
-      { x: physHorizons, y: resRev.observed, color: "#ad4b22", width: 2.0, points: true },
-      { x: physHorizons, y: resRev.nullMean, color: "#ad4b22", width: 1.2, dashed: true },
-    ],
-    {
-      height: 245,
-      xLabel:
-        state.lang === "ja" ? "予測ホライズン h (無次元時間)" : "Prediction horizon h (flow time units)",
-      yLabel: "Transfer Entropy (bits)",
-    }
-  );
+  const chartSeries = [
+    { x: physHorizons, y: resFwd.observed, color: "#007c83", width: 2.0, points: true },
+    { x: physHorizons, y: resRev.observed, color: "#ad4b22", width: 2.0, points: true },
+  ];
+  if (resFwd.status === "ok") {
+    chartSeries.push({ x: physHorizons, y: resFwd.nullMean, color: "#007c83", width: 1.2, dashed: true });
+    chartSeries.push({ x: physHorizons, y: resRev.nullMean, color: "#ad4b22", width: 1.2, dashed: true });
+  }
 
-  const nullDesc = resFwd.isExact
-    ? "Exact 4! = 24 block permutations"
-    : `MC 49 surrogates (${resFwd.nBlocks} blocks × ${resFwd.effectiveBlockSize})`;
-  document.getElementById("te-live-summary").innerHTML = [
-    [`Max TE (${labelFwd})`, `${resFwd.obsMax.toFixed(4)} bits`],
-    [`Block-null p (${labelFwd})`, resFwd.pValue.toFixed(3)],
-    [`Max TE (${labelRev})`, `${resRev.obsMax.toFixed(4)} bits`],
-    [`Block-null p (${labelRev})`, resRev.pValue.toFixed(3)],
+  drawScientificChart(document.getElementById("canvas-live-te"), chartSeries, {
+    height: 245,
+    xLabel:
+      state.lang === "ja"
+        ? "予測ホライズン h (無次元時間)"
+        : "Prediction horizon h (flow time units)",
+    yLabel: "Transfer Entropy (bits)",
+  });
+
+  const minTuples = Math.min(...resFwd.tupleCounts);
+  let nullDesc;
+  if (resFwd.status !== "ok") {
+    nullDesc = `Unavailable: ${resFwd.nBlocks} blocks at size ${state.teBlock} (need ≥ 4 blocks; reduce Block Size)`;
+  } else if (resFwd.isExact) {
+    nullDesc = `Exact ${resFwd.nBlocks}! = ${resFwd.actualSurrogates} perms (min p=${resFwd.minimumP.toFixed(3)})`;
+  } else {
+    nullDesc = `MC ${resFwd.actualSurrogates} surrogates (${resFwd.nBlocks} blocks × ${resFwd.effectiveBlockSize})`;
+  }
+
+  renderMetricBoxes("te-live-summary", [
+    [
+      `Max TE (${labelFwd})`,
+      Number.isFinite(resFwd.obsMax) ? `${resFwd.obsMax.toFixed(4)} bits` : "–",
+    ],
+    [
+      `Block-null p (${labelFwd})`,
+      Number.isFinite(resFwd.pValue) ? resFwd.pValue.toFixed(3) : "need ≥4 blocks",
+    ],
+    [
+      `Max TE (${labelRev})`,
+      Number.isFinite(resRev.obsMax) ? `${resRev.obsMax.toFixed(4)} bits` : "–",
+    ],
+    [
+      `Block-null p (${labelRev})`,
+      Number.isFinite(resRev.pValue) ? resRev.pValue.toFixed(3) : "need ≥4 blocks",
+    ],
+    ["Valid Tuples / Delay", `${minTuples}+ tuples · Δτ=${(effDelay * sampleDt).toFixed(2)}`],
     ["Null Reference", nullDesc],
-  ]
-    .map(
-      ([l, v]) =>
-        `<div class="metric-box"><span class="metric-label">${l}</span><span class="metric-val">${v}</span></div>`
-    )
-    .join("");
+  ]);
 
   renderPrecomputedDependencePanels();
 }
 
 function renderPrecomputedDependencePanels() {
+  if (!state.summaryData) return;
   const reKey = String(state.depRe);
   const catObj = state.summaryData.categorical_curves_h30[reKey] || {};
   const c01 = catObj.c0_to_c1 || [];
@@ -832,46 +1522,56 @@ function renderPrecomputedDependencePanels() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Tab Navigation, Safe Registration & Event Wiring
+// ---------------------------------------------------------------------------
+
+function renderActiveTab(rebuildGraphs = true) {
+  if (state.activeTab === "panel-sim") renderTabSim();
+  else if (state.activeTab === "panel-graph") renderTab1(rebuildGraphs);
+  else if (state.activeTab === "panel-period") renderTab2();
+  else if (state.activeTab === "panel-dependence") renderTab3();
+}
+
 function activateTab(targetId) {
+  state.activeTab = targetId;
   document.querySelectorAll(".tab-btn").forEach((b) => {
-    b.classList.toggle("active", b.getAttribute("data-tab") === targetId);
+    const isAct = b.getAttribute("data-tab") === targetId;
+    b.classList.toggle("active", isAct);
+    b.setAttribute("aria-selected", isAct ? "true" : "false");
   });
   document.querySelectorAll(".tab-panel").forEach((p) => {
     p.classList.toggle("active", p.id === targetId);
   });
-  if (targetId === "panel-sim") renderTabSim();
-  else if (targetId === "panel-graph") renderTab1(false);
-  else if (targetId === "panel-period") renderTab2();
-  else if (targetId === "panel-dependence") renderTab3();
+  renderActiveTab(true);
 }
 
 function registerCustomCase(key, caseObj) {
   state.customCases.set(key, caseObj);
   state.unpackedCache.delete(key);
+  for (const ck of [...state.recurrenceCache.keys()]) {
+    if (ck.startsWith(`${key}:`)) state.recurrenceCache.delete(ck);
+  }
   state.keyA = key;
   state.periodKey = key;
   state.teKey = key;
   state.cursorIndex = 0;
   state.selectedNodeA = 0;
+  state.selectedDnsEdge = null;
   populateSeriesDropdowns();
   cachedGraphAKey = "";
-  renderTab1(true);
-  renderTab2();
-  renderTab3();
+  cachedUnionKey = "";
+  // Only render the currently visible active tab so hidden 0-width canvases never throw (fixes Codex F5)
+  renderActiveTab(true);
 }
 
 function resetSimUiState() {
   state.simSelectedNode = -1;
+  state.simSelectedEdge = null;
   state.simScrubIndex = null;
   state.cachedSimLayout = null;
   state.cachedSimTopoSig = "";
-}
-
-function warmAdvanceSim(frames = 60) {
-  for (let i = 0; i < frames; i++) {
-    state.sim.step(4, null, false);
-    state.sim.recordSample(performance.now());
-  }
+  state.lastA11ySig = "";
 }
 
 async function readDroppedFile(file) {
@@ -886,6 +1586,18 @@ async function readDroppedFile(file) {
   return await file.text();
 }
 
+function triggerTextDownload(filename, content) {
+  const blob = new Blob([content], { type: "text/tab-separated-values;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function syncSimToggleBtn() {
   const btn = document.getElementById("btn-sim-toggle");
   btn.textContent = state.simRunning ? I18N[state.lang].btnSimPause : I18N[state.lang].btnSimPlay;
@@ -896,31 +1608,48 @@ function wireEvents() {
     state.lang = state.lang === "en" ? "ja" : "en";
     applyTranslations(state.lang);
     syncSimToggleBtn();
-    renderTabSim();
-    renderTab1(true);
-    renderTab2();
-    renderTab3();
+    const btnPlay = document.getElementById("btn-play");
+    btnPlay.textContent = state.playing ? I18N[state.lang].btnPause : I18N[state.lang].btnPlay;
+    cachedGraphAKey = "";
+    cachedGraphBKey = "";
+    renderActiveTab(true);
   });
 
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
+  const tabBtns = [...document.querySelectorAll(".tab-btn")];
+  tabBtns.forEach((btn, idx) => {
     btn.addEventListener("click", () => activateTab(btn.getAttribute("data-tab")));
+    btn.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        const nextIdx =
+          (idx + (ev.key === "ArrowRight" ? 1 : tabBtns.length - 1)) % tabBtns.length;
+        tabBtns[nextIdx].focus();
+        activateTab(tabBtns[nextIdx].getAttribute("data-tab"));
+      }
+    });
   });
 
-  // Tab 1: Integrated Fluid Simulation & Live COT Transition Graph
+  // Tab 1 controls
   const setSimRe = (reVal, doSpinup = false) => {
     state.simRe = reVal;
-    state.sim.reynolds = reVal;
     document.getElementById("slider-sim-re").value = String(reVal);
     document.getElementById("val-sim-re").textContent = `Re = ${reVal}`;
     if (doSpinup) {
       resetSimUiState();
-      state.sim.quickSpinup(true);
-      warmAdvanceSim(50);
-      state.simRunning = true;
+      state.sim.initAndSpinup({
+        gridN: state.simGrid,
+        reynolds: reVal,
+        spinup: true,
+        perturb: true,
+        warmSamples: state.simGrid <= 65 ? 45 : 20,
+      });
+      state.simRunning = !reducedMotion;
       syncSimToggleBtn();
-      renderTabSim();
+    } else {
+      state.sim.setParams({ reynolds: reVal });
     }
   };
+
   document.getElementById("slider-sim-re").addEventListener("input", (e) => {
     setSimRe(parseInt(e.target.value, 10) || 5000, false);
   });
@@ -929,16 +1658,26 @@ function wireEvents() {
       setSimRe(parseInt(btn.getAttribute("data-re"), 10), true);
     });
   });
+
+  document.getElementById("slider-sim-tau").addEventListener("input", (e) => {
+    const logVal = parseFloat(e.target.value);
+    state.simTau = Math.pow(10, Number.isFinite(logVal) ? logVal : -3.8);
+    document.getElementById("val-sim-tau").textContent = `τ = ${state.simTau.toExponential(1)}`;
+    state.sim.setParams({ persistenceTau: state.simTau });
+  });
+
   document.getElementById("select-sim-grid").addEventListener("change", (e) => {
     state.simGrid = parseInt(e.target.value, 10) || 65;
     resetSimUiState();
-    state.sim.initGrid(state.simGrid, state.simRe);
-    state.sim.quickSpinup(true);
-    warmAdvanceSim(state.simGrid <= 65 ? 45 : 15);
-    document.getElementById("meta-sim-fps").textContent =
-      `${state.simGrid}×${state.simGrid} · Arakawa + DST-I`;
-    renderTabSim();
+    state.sim.initAndSpinup({
+      gridN: state.simGrid,
+      reynolds: state.simRe,
+      spinup: true,
+      perturb: true,
+      warmSamples: state.simGrid <= 65 ? 40 : 15,
+    });
   });
+
   document.getElementById("select-sim-field").addEventListener("change", (e) => {
     state.simField = e.target.value;
     renderTabSim();
@@ -958,70 +1697,91 @@ function wireEvents() {
 
   document.getElementById("btn-sim-toggle").addEventListener("click", () => {
     state.simRunning = !state.simRunning;
-    if (state.simRunning) {
-      state.simScrubIndex = null; // Exit replay mode back to LIVE
-    }
+    if (state.simRunning) state.simScrubIndex = null;
     syncSimToggleBtn();
     renderTabSim();
   });
   document.getElementById("btn-sim-spinup").addEventListener("click", () => {
     resetSimUiState();
-    state.sim.quickSpinup(true);
-    warmAdvanceSim(50);
+    state.sim.initAndSpinup({
+      gridN: state.simGrid,
+      reynolds: state.simRe,
+      spinup: true,
+      perturb: true,
+      warmSamples: state.simGrid <= 65 ? 45 : 20,
+    });
     state.simRunning = true;
     syncSimToggleBtn();
+  });
+  document.getElementById("btn-sim-ff").addEventListener("click", () => {
+    state.simScrubIndex = null;
+    state.sim.fastForward(500);
     renderTabSim();
   });
   document.getElementById("btn-sim-reset").addEventListener("click", () => {
     resetSimUiState();
-    state.sim.resetFlow();
-    state.sim.recordSample(performance.now());
+    state.sim.initAndSpinup({
+      gridN: state.simGrid,
+      reynolds: state.simRe,
+      spinup: false,
+      perturb: false,
+      warmSamples: 2,
+    });
     state.simRunning = true;
     syncSimToggleBtn();
-    renderTabSim();
   });
-  document.getElementById("btn-sim-export").addEventListener("click", () => {
-    while (state.sim.history.length < 140) {
-      state.sim.step(4, null, false);
-      state.sim.recordSample(performance.now());
+  document.getElementById("btn-sim-download-tsv").addEventListener("click", () => {
+    const files = state.sim.exportSimulatedTsvFiles();
+    triggerTextDownload(files.cotFilename, files.cotTsv);
+    setTimeout(() => triggerTextDownload(files.energyFilename, files.energyTsv), 180);
+  });
+  document.getElementById("btn-sim-export").addEventListener("click", async () => {
+    if (state.sim.history.length < 120) {
+      await state.sim.fastForward(120 - state.sim.history.length);
     }
     const simCase = state.sim.exportToTfdaCase();
     if (simCase) {
-      registerCustomCase("live_sim_flow", simCase);
       activateTab("panel-period");
+      registerCustomCase("live_sim_flow", simCase);
     }
   });
 
-  // Click node on Live COT Transition Graph -> inspect thumbnail (click again to unpin)
+  // Click node OR directed edge on Live COT Transition Graph
   const simGraphCanvas = document.getElementById("canvas-sim-live-graph");
   simGraphCanvas.addEventListener("click", (ev) => {
     const rect = simGraphCanvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
-    const y = ev.clientY - rect.top;
-    for (const hit of state.simGraphHits) {
-      if (Math.hypot(x - hit.x, y - hit.y) <= hit.r) {
-        state.simSelectedNode = state.simSelectedNode === hit.id ? -1 : hit.id;
-        renderTabSim();
-        return;
-      }
+    const hit = hitTestGraph(state.simGraphHits, ev.clientX - rect.left, ev.clientY - rect.top);
+    if (!hit) return;
+    if (hit.kind === "node") {
+      state.simSelectedEdge = null;
+      state.simSelectedNode = state.simSelectedNode === hit.id ? -1 : hit.id;
+    } else if (hit.kind === "edge") {
+      const same =
+        state.simSelectedEdge &&
+        state.simSelectedEdge.source === hit.source &&
+        state.simSelectedEdge.target === hit.target;
+      state.simSelectedEdge = same ? null : { source: hit.source, target: hit.target };
     }
+    renderTabSim();
   });
 
-  // Restore live 2D fluid solver directly to inspected graph node's flow field
+  // Restore live 2D fluid solver to the exact inspected node (matches replay & pinned node; fixes Codex F11)
   document.getElementById("btn-restore-node").addEventListener("click", () => {
-    const liveGraph = state.sim.getLiveGraphObject();
-    const targetId =
-      state.simSelectedNode >= 0 && state.simSelectedNode < liveGraph.nodes.length
-        ? state.simSelectedNode
-        : state.sim.currentLiveNode;
-    if (state.sim.restoreToNodeState(targetId)) {
+    const hist = state.sim.history;
+    if (!hist.length) return;
+    const isReplay = state.simScrubIndex !== null && state.simScrubIndex < hist.length - 1;
+    const viewIdx = isReplay
+      ? Math.max(0, Math.min(hist.length - 1, state.simScrubIndex))
+      : hist.length - 1;
+    const liveGraph = state.sim.getLiveGraphObject(viewIdx);
+    const targetGlobalId = getInspectedSimNodeGlobalId(liveGraph, hist[viewIdx]);
+    if (state.sim.restoreToNodeState(targetGlobalId)) {
       state.simScrubIndex = null;
-      state.sim.recordSample(performance.now());
       renderTabSim();
     }
   });
 
-  // Bidirectional timeline scrubber on Tab 1 (rewinds BOTH 2D fluid field & COT Transition Graph)
+  // Bidirectional timeline scrubber + Keyboard Arrow/Home/End support on Tab 1
   const simTimeline = document.getElementById("canvas-sim-timeline");
   let draggingSimTime = false;
   const scrubSimAt = (clientX) => {
@@ -1048,6 +1808,23 @@ function wireEvents() {
   simTimeline.addEventListener("pointerup", () => {
     draggingSimTime = false;
   });
+  simTimeline.addEventListener("keydown", (ev) => {
+    const len = state.sim.history.length;
+    if (!len) return;
+    const cur = state.simScrubIndex === null ? len - 1 : state.simScrubIndex;
+    let next = null;
+    if (ev.key === "ArrowLeft") next = Math.max(0, cur - (ev.shiftKey ? 10 : 1));
+    else if (ev.key === "ArrowRight") next = Math.min(len - 1, cur + (ev.shiftKey ? 10 : 1));
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = len - 1;
+    if (next !== null) {
+      ev.preventDefault();
+      state.simRunning = false;
+      state.simScrubIndex = next === len - 1 ? null : next;
+      syncSimToggleBtn();
+      renderTabSim();
+    }
+  });
 
   // Mouse/pointer vortex impulse inside cavity canvas
   const fluidCanvas = document.getElementById("canvas-fluid");
@@ -1063,11 +1840,7 @@ function wireEvents() {
     const fy = 1.0 - (py - y0) / boxSize;
     if (fx > 0.03 && fx < 0.97 && fy > 0.03 && fy < 0.97) {
       state.simScrubIndex = null;
-      state.sim.injectImpulse(fx, fy, 6.5 * signHint, 0.055);
-      if (!state.simRunning) {
-        state.sim.recordSample(performance.now());
-        renderTabSim();
-      }
+      state.sim.injectImpulse(fx, fy, 6.5 * signHint, 0.055, !state.simRunning);
     }
   };
   fluidCanvas.addEventListener("pointerdown", (ev) => {
@@ -1092,16 +1865,28 @@ function wireEvents() {
     state.keyA = e.target.value;
     state.cursorIndex = 0;
     state.selectedNodeA = 0;
+    state.selectedDnsEdge = null;
     renderTab1(true);
   });
   document.getElementById("select-case-b").addEventListener("change", (e) => {
     state.keyB = e.target.value;
     state.selectedNodeB = 0;
+    state.selectedDnsEdge = null;
     renderTab1(true);
+  });
+  document.getElementById("select-graph-view").addEventListener("change", (e) => {
+    state.graphView = e.target.value;
+    state.selectedDnsEdge = null;
+    renderTab1(false);
   });
   document.getElementById("select-error-policy").addEventListener("change", (e) => {
     state.errorPolicy = e.target.value;
+    state.selectedDnsEdge = null;
     renderTab1(true);
+  });
+  document.getElementById("btn-close-dns-edge").addEventListener("click", () => {
+    state.selectedDnsEdge = null;
+    renderTab1(false);
   });
 
   const btnPlay = document.getElementById("btn-play");
@@ -1119,29 +1904,61 @@ function wireEvents() {
     renderTab1(false);
   });
 
-  const bindNodeClick = (canvasId, isA) => {
+  const bindDnsGraphClick = (canvasId, side) => {
     const c = document.getElementById(canvasId);
     c.addEventListener("click", (ev) => {
       const rect = c.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      const targets = isA ? state.hitTargetsA : state.hitTargetsB;
-      for (const t of targets) {
-        if (Math.hypot(x - t.x, y - t.y) <= t.r) {
-          if (isA) {
-            state.selectedNodeA = t.id;
-            renderStateTable(getUnpacked(state.keyA), cachedGraphA);
-          } else {
-            state.selectedNodeB = t.id;
-          }
-          renderTab1(false);
-          break;
+      const hits =
+        side === "A"
+          ? state.hitTargetsA
+          : side === "B"
+            ? state.hitTargetsB
+            : state.hitTargetsUnion;
+      const hit = hitTestGraph(hits, ev.clientX - rect.left, ev.clientY - rect.top);
+      if (!hit) return;
+      if (hit.kind === "node") {
+        state.selectedDnsEdge = null;
+        if (side === "A") {
+          state.selectedNodeA = hit.id;
+          syncSelectedStateRowHighlight();
+        } else if (side === "B") {
+          state.selectedNodeB = hit.id;
         }
+      } else if (hit.kind === "edge") {
+        const same =
+          state.selectedDnsEdge &&
+          state.selectedDnsEdge.side === side &&
+          state.selectedDnsEdge.source === hit.source &&
+          state.selectedDnsEdge.target === hit.target;
+        state.selectedDnsEdge = same
+          ? null
+          : { side, source: hit.source, target: hit.target, edge: hit.edge };
       }
+      renderTab1(false);
     });
   };
-  bindNodeClick("canvas-graph-a", true);
-  bindNodeClick("canvas-graph-b", false);
+  bindDnsGraphClick("canvas-graph-a", "A");
+  bindDnsGraphClick("canvas-graph-b", "B");
+  bindDnsGraphClick("canvas-union-graph", "union");
+
+  // Click cell on 25x25 JS Divergence Heatmap -> select (Re_A, Re_B)
+  const heatCanvas = document.getElementById("canvas-js-heatmap");
+  heatCanvas.addEventListener("click", (ev) => {
+    if (!state.heatmapGeom) return;
+    const rect = heatCanvas.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const { x0, y0, side, cell, n, reList } = state.heatmapGeom;
+    if (x < x0 || x >= x0 + side || y < y0 || y >= y0 + side) return;
+    const col = Math.min(n - 1, Math.max(0, Math.floor((x - x0) / cell)));
+    const row = Math.min(n - 1, Math.max(0, Math.floor((y - y0) / cell)));
+    state.keyA = String(reList[row]);
+    state.keyB = String(reList[col]);
+    document.getElementById("select-case-a").value = state.keyA;
+    document.getElementById("select-case-b").value = state.keyB;
+    state.selectedDnsEdge = null;
+    renderTab1(true);
+  });
 
   const scrubCanvas = document.getElementById("canvas-scrubber");
   let draggingScrub = false;
@@ -1166,6 +1983,21 @@ function wireEvents() {
   });
   scrubCanvas.addEventListener("pointerup", () => {
     draggingScrub = false;
+  });
+  scrubCanvas.addEventListener("keydown", (ev) => {
+    const unpA = getUnpacked(state.keyA);
+    if (!unpA) return;
+    let next = null;
+    const step = ev.shiftKey ? 50 : 5;
+    if (ev.key === "ArrowLeft") next = Math.max(0, state.cursorIndex - step);
+    else if (ev.key === "ArrowRight") next = Math.min(unpA.n - 1, state.cursorIndex + step);
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = unpA.n - 1;
+    if (next !== null) {
+      ev.preventDefault();
+      state.cursorIndex = next;
+      renderTab1(false);
+    }
   });
 
   // Tab 3 controls
@@ -1241,20 +2073,22 @@ function wireEvents() {
   document.getElementById("btn-load-synth").addEventListener("click", () => {
     const preset = document.getElementById("select-synth-preset").value;
     const samples = parseInt(document.getElementById("input-synth-samples").value, 10) || 6000;
-    const errPct = parseFloat(document.getElementById("input-synth-err").value) || 1.2;
+    const rawErr = parseFloat(document.getElementById("input-synth-err").value);
+    const errPct = Number.isFinite(rawErr) ? rawErr : 1.2;
     const synthCase = generateSyntheticCase(preset, {
       samples: Math.max(1000, Math.min(20000, samples)),
       errorRate: Math.max(0, Math.min(0.3, errPct / 100)),
-      seed: Date.now() & 0xffff,
+      seed: 42,
     });
     const key = `synth_${preset}`;
     registerCustomCase(key, synthCase);
     document.getElementById("custom-status").textContent =
-      `Loaded ${synthCase.customLabel} (${synthCase.n} frames, ${synthCase.nodes.length} states). Active across Tabs 2–4.`;
+      `Loaded ${synthCase.customLabel} (${synthCase.n} frames, ${synthCase.nodes.length} states, error=${errPct}%). Active across Tabs 2–4.`;
   });
 
   const dropzone = document.getElementById("dropzone");
   const fileInput = document.getElementById("file-input");
+  const browseBtn = document.getElementById("btn-browse-file");
   const handleFile = async (file) => {
     const statusEl = document.getElementById("custom-status");
     try {
@@ -1263,13 +2097,19 @@ function wireEvents() {
       const parsed = parseCustomFileText(text, file.name);
       const key = `file_${file.name.replace(/[^a-zA-Z0-9_]/g, "_")}`;
       registerCustomCase(key, parsed);
+      const obsNote = parsed.hasObservables ? "energy/enstrophy loaded" : "no physical observables";
+      const corNote = parsed.hasCorners ? "corners available" : "nominal states only";
       statusEl.textContent =
-        `Parsed ${file.name} (${parsed.n} rows, dt=${parsed.dt}, ${parsed.nodes.length} distinct states). Loaded across Tabs 2–4.`;
+        `Parsed ${file.name} (${parsed.n} rows, Δt=${parsed.dt}, ${parsed.nodes.length} states; ${obsNote}; ${corNote}). Loaded across Tabs 2–4.`;
     } catch (err) {
       statusEl.textContent = `Parse error: ${err.message}`;
     }
   };
 
+  browseBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    fileInput.click();
+  });
   dropzone.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", (e) => {
     if (e.target.files?.[0]) handleFile(e.target.files[0]);
@@ -1299,34 +2139,29 @@ function wireEvents() {
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      const activePanel = document.querySelector(".tab-panel.active")?.id;
-      if (activePanel === "panel-sim") renderTabSim();
-      else if (activePanel === "panel-graph") renderTab1(false);
-      else if (activePanel === "panel-period") renderTab2();
-      else if (activePanel === "panel-dependence") renderTab3();
-    }, 100);
+    resizeTimer = setTimeout(() => renderActiveTab(false), 100);
   });
 }
 
 function startMainLoop() {
   let lastTs = performance.now();
   function tick(now) {
-    const dtSec = (now - lastTs) / 1000;
+    const dtSec = Math.min(0.1, (now - lastTs) / 1000);
     lastTs = now;
-    const activePanel = document.querySelector(".tab-panel.active")?.id;
 
-    if (activePanel === "panel-sim" && state.simRunning && state.sim) {
-      const substeps = state.simGrid <= 65 ? 5 : 3;
-      state.sim.step(substeps, null, state.simParticles);
-      state.sim.recordSample(now);
-      renderTabSim(now);
-    } else if (activePanel === "panel-graph" && state.playing) {
+    if (state.activeTab === "panel-sim" && state.simRunning && state.sim && !state.sim.busy) {
+      state.sim.requestStepSamples(1);
+    } else if (state.activeTab === "panel-graph" && state.playing) {
       const unpA = getUnpacked(state.keyA);
       if (unpA) {
-        const stepFrames = Math.max(1, Math.round(dtSec * 140 * state.speed));
-        state.cursorIndex = (state.cursorIndex + stepFrames) % unpA.n;
-        renderTab1(false);
+        // Fractional playback accumulator so 0.25x and 0.5x are refresh-rate independent (fixes Codex F26)
+        state.playCarry += dtSec * 140 * state.speed;
+        const stepFrames = Math.floor(state.playCarry);
+        if (stepFrames >= 1) {
+          state.playCarry -= stepFrames;
+          state.cursorIndex = (state.cursorIndex + stepFrames) % unpA.n;
+          renderTab1(false);
+        }
       }
     }
     requestAnimationFrame(tick);
@@ -1335,24 +2170,42 @@ function startMainLoop() {
 }
 
 async function init() {
-  state.sim = new CavityFluidSimulator(state.simGrid, state.simRe);
-  state.sim.quickSpinup(true);
-  warmAdvanceSim(55);
-
-  const [sumResp, trajResp] = await Promise.all([
+  // Start preset JSON fetch immediately in parallel with non-blocking Web Worker spin-up (fixes Claude F3)
+  const dataPromise = Promise.all([
     fetch("./data/summary_25re.json"),
     fetch("./data/trajectories_25re.json"),
   ]);
+
+  state.sim = new FluidSimController(state.simGrid, state.simRe, {
+    psiThreshold: 2e-5,
+    persistenceTau: state.simTau,
+    sampleDt: 0.02,
+  });
+  state.sim.onUpdate = () => {
+    if (state.activeTab === "panel-sim") renderTabSim();
+  };
+
+  applyTranslations(state.lang);
+  wireEvents();
+  syncSimToggleBtn();
+
+  document.getElementById("sim-status-badge").textContent =
+    state.lang === "ja" ? "Worker スピンアップ中…" : "Worker spinning up…";
+  const spinupPromise = state.sim.initAndSpinup({
+    gridN: state.simGrid,
+    reynolds: state.simRe,
+    spinup: true,
+    perturb: true,
+    warmSamples: 45,
+  });
+
+  const [sumResp, trajResp] = await dataPromise;
   if (!sumResp.ok || !trajResp.ok) {
     throw new Error("Failed to load preset simulation JSON files.");
   }
   state.summaryData = await sumResp.json();
   state.trajMap = await trajResp.json();
-
   populateSeriesDropdowns();
-  applyTranslations(state.lang);
-  wireEvents();
-  renderTabSim();
 
   if (window.renderMathInElement) {
     window.renderMathInElement(document.body, {
@@ -1363,6 +2216,9 @@ async function init() {
       throwOnError: false,
     });
   }
+
+  await spinupPromise;
+  renderActiveTab(true);
   startMainLoop();
 }
 

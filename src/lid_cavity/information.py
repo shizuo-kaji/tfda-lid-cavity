@@ -1,5 +1,6 @@
 """Categorical transfer entropy as conditional mutual information in bits."""
 
+import math
 from collections import Counter
 
 import numpy as np
@@ -40,7 +41,7 @@ def transfer_entropy(source, target, *, history=1, horizon=1):
     source_past = Counter((y, z) for _, y, z in triples)
     total = len(triples)
     return float(
-        sum(
+        math.fsum(
             count / total * np.log2(count * past[z] / (future_past[x, z] * source_past[y, z]))
             for (x, y, z), count in joint.items()
         )
@@ -62,12 +63,13 @@ def _triples_te(source, past, future):
     histories = Counter(z for _, _, z in triples)
     future_past = Counter((x, z) for x, _, z in triples)
     source_past = Counter((y, z) for _, y, z in triples)
-    value = sum(
+    terms = sorted(
         count
         / len(triples)
-        * np.log2(count * histories[z] / (future_past[x, z] * source_past[y, z]))
+        * float(np.log2(count * histories[z] / (future_past[x, z] * source_past[y, z])))
         for (x, y, z), count in joint.items()
     )
+    value = math.fsum(terms)
     return (
         float(value),
         len(triples),
@@ -95,7 +97,10 @@ def dense_discrete_te(source, past, future):
         codes.append(code)
         sizes.append(len(labels))
     if math.prod(sizes) > 2_000_000:
-        return _triples_te(source, past, future)
+        past_codes = (
+            np.column_stack(codes[2:]) if len(codes) > 2 else np.empty((len(codes[0]), 0), int)
+        )
+        return _triples_te(codes[1], past_codes, codes[0])
     f, s = codes[:2]
     nf, ns = sizes[:2]
     z = np.zeros(len(f), dtype=int)

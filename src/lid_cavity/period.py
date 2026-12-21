@@ -35,7 +35,14 @@ def period_curve(
     its scores are conditional on observed pairs, whose coverage is reported.
     """
     time, dt = time_axis(time)
-    values = np.asarray(values)
+    if isinstance(values, (pd.Series, pd.DataFrame)):
+        values = values.to_numpy()
+    elif isinstance(values, (list, tuple)):
+        values = np.array(values, dtype=object if categorical else None)
+        if values.dtype.kind in {"U", "S"}:
+            values = np.array(list(values), dtype=object)
+    else:
+        values = np.asarray(values)
     if values.ndim not in (1, 2) or len(values) != len(time):
         raise ValueError("values must be a 1D/2D series matching time")
     if method not in {"recurrence", "acf", "fft"}:
@@ -93,12 +100,19 @@ def period_curve(
         else:
             frequency, psd = periodogram(x, fs=1 / dt, window="hann", detrend="constant", axis=0)
             power = psd.mean(axis=1)
-            lags_all = np.divide(
-                1, frequency * dt, out=np.full_like(frequency, np.inf), where=frequency > 0
+            periods_all = np.divide(
+                1.0, frequency, out=np.full_like(frequency, np.inf), where=frequency > 0
             )
-            mask = (lags_all >= low) & (lags_all <= high)
+            lags_all = periods_all / dt
+            eff_min = max(2.0 * dt, float(min_period))
+            eff_max = min(len(time) * dt / 4.0, float(max_period))
+            mask = (periods_all >= eff_min - 1e-12) & (periods_all <= eff_max + 1e-12)
             lags = lags_all[mask][::-1]
-            curve = power[mask][::-1] / power.sum()
+            curve = (
+                power[mask][::-1] / power.sum()
+                if mask.any() and power.sum() > 0
+                else np.zeros(int(mask.sum()))
+            )
         supports = [len(time) - int(round(lag)) for lag in lags]
         coverage = [1.0] * len(lags)
     return pd.DataFrame(

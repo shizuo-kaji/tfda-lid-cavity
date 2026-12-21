@@ -15,7 +15,7 @@
       <div class="title-group">
         <h1 data-i18n="siteTitle">Topological Flow Data Analysis for Lid-Driven Cavity Transient Flows</h1>
         <p class="subtitle">
-          <span data-i18n="siteSubtitle">Interactive Fluid Simulation, Visualization &amp; Companion Code for Sakajo, Matsumoto, Kaji, Yokoyama &amp; Uda (arXiv:2502.00664)</span>
+          <span data-i18n="siteSubtitle">Fluid Simulation, Persistence Merge-Tree COT &amp; Transition Graph Companion for Sakajo, Matsumoto, Kaji, Yokoyama &amp; Uda (arXiv:2502.00664)</span>
           &nbsp;·&nbsp; <a href="https://arxiv.org/abs/2502.00664" target="_blank" rel="noopener">arXiv:2502.00664</a>
         </p>
       </div>
@@ -27,18 +27,18 @@
   </header>
 
   <div class="nav-tabs-bar">
-    <nav class="nav-tabs" aria-label="Analysis Views">
-      <button class="tab-btn active" type="button" data-tab="panel-sim" data-i18n="tabSim">1. Cavity Flow Simulation &amp; Streamlines</button>
-      <button class="tab-btn" type="button" data-tab="panel-graph" data-i18n="tabGraph">2. COT Transition Graph &amp; Corner Dynamics</button>
-      <button class="tab-btn" type="button" data-tab="panel-period" data-i18n="tabPeriod">3. Symbolic Recurrence &amp; Harmonic Diagnostics</button>
-      <button class="tab-btn" type="button" data-tab="panel-dependence" data-i18n="tabDependence">4. Predictive Information &amp; Custom Data</button>
-      <button class="tab-btn" type="button" data-tab="panel-reference" data-i18n="tabReference">5. Methodology &amp; Citation</button>
-    </nav>
+    <div class="nav-tabs" role="tablist" aria-label="Analysis Views">
+      <button id="tab-btn-sim" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-sim" data-tab="panel-sim" data-i18n="tabSim">1. Integrated Simulation &amp; COT Transition</button>
+      <button id="tab-btn-graph" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-graph" data-tab="panel-graph" data-i18n="tabGraph">2. 25-Re Graph Diff &amp; Regime Atlas</button>
+      <button id="tab-btn-period" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-period" data-tab="panel-period" data-i18n="tabPeriod">3. Symbolic Recurrence &amp; Harmonic Diagnostics</button>
+      <button id="tab-btn-dependence" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-dependence" data-tab="panel-dependence" data-i18n="tabDependence">4. Predictive Information &amp; Custom Data</button>
+      <button id="tab-btn-reference" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-reference" data-tab="panel-reference" data-i18n="tabReference">5. Methodology &amp; Citation</button>
+    </div>
   </div>
 
   <main class="main-container">
-    <!-- TAB 1: Integrated 2D Cavity Flow Simulation & COT State Transition Graph -->
-    <section id="panel-sim" class="tab-panel active">
+    <!-- TAB 1: Integrated 2D Cavity Flow Simulation, Merge-Tree Persistence & Live COT Graph -->
+    <section id="panel-sim" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-sim">
       <div class="toolbar-card">
         <div class="toolbar-row">
           <div class="control-group">
@@ -53,9 +53,14 @@
             <button class="btn sim-preset-btn" type="button" data-re="14000">14000</button>
           </div>
           <div class="control-group">
+            <label for="slider-sim-tau" data-i18n="lblSimTau">Persistence τ:</label>
+            <input id="slider-sim-tau" type="range" min="-5.0" max="-2.7" step="0.1" value="-3.8" />
+            <span id="val-sim-tau" class="mono-badge">τ = 1.6e-4</span>
+          </div>
+          <div class="control-group">
             <label for="select-sim-grid" data-i18n="lblSimGrid">Grid:</label>
             <select id="select-sim-grid">
-              <option value="65" selected>65 × 65 (60 FPS)</option>
+              <option value="65" selected>65 × 65 (Worker)</option>
               <option value="129">129 × 129 (Fine)</option>
             </select>
           </div>
@@ -76,87 +81,118 @@
         <div class="toolbar-row" style="margin-top: 0.65rem; padding-top: 0.6rem; border-top: 1px solid #eef2f6;">
           <button id="btn-sim-toggle" class="btn btn-primary" type="button" data-i18n="btnSimPause">Pause</button>
           <button id="btn-sim-spinup" class="btn" type="button" data-i18n="btnSimSpinup">Spin-Up &amp; Perturb</button>
+          <button id="btn-sim-ff" class="btn" type="button" data-i18n="btnSimFf">Fast-Forward +10t</button>
           <button id="btn-sim-reset" class="btn" type="button" data-i18n="btnSimReset">Start from Rest</button>
-          <button id="btn-sim-export" class="btn btn-primary" type="button" data-i18n="btnSimExport">Analyze Run in Recurrence &amp; TE Tabs →</button>
-          <span id="sim-status-badge" class="mono-badge">t = 0.00 · recorded: 0 frames</span>
+          <button id="btn-sim-download-tsv" class="btn" type="button" data-i18n="btnSimDownloadTsv">Download TSV</button>
+          <button id="btn-sim-export" class="btn btn-primary" type="button" data-i18n="btnSimExport">Analyze Run in Tabs 2–4 →</button>
+          <span id="sim-status-badge" class="mono-badge">t = 0.00 · frame 0/0</span>
           <span id="sim-active-state-pill" class="mono-badge" style="font-weight:700; color:#ffffff; background:#007c83; border-color:#007c83;">Active: S0</span>
         </div>
       </div>
 
       <div class="grid-two">
-        <!-- Left Column: Live 2D Cavity Flow + Planar COT Tree -->
+        <!-- Left Column: 2D Cavity Flow + Merge-Tree COT + Streamfunction Persistence Diagram -->
         <div style="display: flex; flex-direction: column; gap: 1rem;">
           <div class="card" style="margin-bottom: 0;">
             <div class="card-header">
-              <h2 data-i18n="hdrSimCanvas">2D Cavity Flow Field (ψ–ω Navier–Stokes) &amp; Streamline Critical Points</h2>
-              <span id="meta-sim-fps" class="card-meta">65×65 · Arakawa + DST-I</span>
+              <h2 data-i18n="hdrSimCanvas">2D Cavity Flow Field (ψ–ω SSP-RK3 / IMEX) &amp; Streamline Critical Points</h2>
+              <span id="meta-sim-fps" class="card-meta">65×65 · SSP-RK3 + Woods-2</span>
             </div>
-            <div class="canvas-wrap" style="cursor: crosshair;"><canvas id="canvas-fluid"></canvas></div>
+            <div class="canvas-wrap" style="cursor: crosshair;">
+              <canvas id="canvas-fluid" role="img" aria-label="2D lid-driven cavity fluid simulation canvas"></canvas>
+            </div>
             <div class="legend-inline">
               <span><span class="legend-dot" style="background:#0f172a"></span>Primary center (ψ &lt; 0)</span>
               <span><span class="legend-dot" style="background:#f59e0b"></span>Corner center c+ (ψ &gt; 0)</span>
-              <span><span class="legend-dot" style="background:#dc2626"></span>Hyperbolic saddle b++ (×)</span>
+              <span><span class="legend-dot" style="background:#dc2626"></span>Merge-tree saddle b++ (×)</span>
+              <span>c0=TL · c1=BL · c2=BR</span>
             </div>
             <div id="sim-live-metrics" class="metrics-strip"></div>
           </div>
 
-          <div class="card" style="margin-bottom: 0;">
-            <div class="card-header">
-              <h3 data-i18n="hdrSimTree">Instantaneous Planar COT Tree</h3>
-              <span id="meta-sim-corners" class="card-meta">corners: (1, 1, 1)</span>
+          <div class="grid-two-compact">
+            <div class="card" style="margin-bottom: 0;">
+              <div class="card-header">
+                <h3 data-i18n="hdrSimTree">Merge-Tree COT Hierarchy</h3>
+                <span id="meta-sim-corners" class="card-meta">corners: (1, 1, 1)</span>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="canvas-cot-tree" role="img" aria-label="Instantaneous planar Compressed Orbit Tree"></canvas>
+              </div>
             </div>
-            <div class="canvas-wrap"><canvas id="canvas-cot-tree"></canvas></div>
+
+            <div class="card" style="margin-bottom: 0;">
+              <div class="card-header">
+                <h3 data-i18n="hdrSimPers">Streamfunction Persistence Diagram</h3>
+                <span id="meta-sim-pers" class="card-meta">P_tot = 0.000</span>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="canvas-persistence" role="img" aria-label="Streamfunction birth-death persistence diagram"></canvas>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Right Column: Live Growing COT Transition Graph + Per-Node Representative Flow Thumbnail -->
+        <!-- Right Column: Rewindable COT Transition Graph + Dual Node/Edge Inspector -->
         <div style="display: flex; flex-direction: column; gap: 1rem;">
           <div class="card" style="margin-bottom: 0;">
             <div class="card-header">
-              <h2 data-i18n="hdrSimLiveGraph">Live COT State Transition Graph G = (V, E) (Click Node to Inspect / Restore Flow)</h2>
+              <h2 data-i18n="hdrSimLiveGraph">Live COT State Transition Graph G = (V, E) (Click Node OR Directed Edge to Inspect)</h2>
               <span id="meta-sim-unique" class="card-meta">|V| = 1 · |E| = 0</span>
             </div>
-            <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-sim-live-graph"></canvas></div>
+            <div class="canvas-wrap" style="cursor: pointer;">
+              <canvas id="canvas-sim-live-graph" role="img" aria-label="Live Compressed Orbit Tree state transition graph"></canvas>
+            </div>
+            <div id="sim-a11y-selector" class="pill-strip" aria-label="Keyboard selectable graph nodes and transitions"></div>
             <div id="sim-graph-metrics" class="metrics-strip"></div>
           </div>
 
           <div class="card" style="margin-bottom: 0; flex: 1;">
             <div class="card-header">
-              <h3 data-i18n="hdrSimNodeCard">Inspected Graph Node — Representative 2D Streamline Pattern</h3>
+              <h3 id="hdr-sim-inspector" data-i18n="hdrSimNodeCard">Node / Transition Edge Inspector — Streamlines &amp; Event Response</h3>
               <button id="btn-restore-node" class="btn" type="button" data-i18n="btnRestoreNode">Jump Live Flow to This Node</button>
             </div>
-            <div style="display: flex; gap: 0.9rem; align-items: center; flex-wrap: wrap;">
-              <div style="width: 132px; flex-shrink: 0;">
-                <div class="canvas-wrap"><canvas id="canvas-state-thumb"></canvas></div>
+            <div style="display: flex; gap: 0.75rem; align-items: flex-start; flex-wrap: wrap;">
+              <div style="width: 130px; flex-shrink: 0;">
+                <div class="canvas-wrap"><canvas id="canvas-state-thumb" role="img" aria-label="Primary or pre-transition 2D flow thumbnail"></canvas></div>
+              </div>
+              <div id="wrap-state-thumb-after" class="hidden-block" style="width: 130px; flex-shrink: 0;">
+                <div class="canvas-wrap"><canvas id="canvas-state-thumb-after" role="img" aria-label="Post-transition 2D flow thumbnail"></canvas></div>
               </div>
               <div id="sim-node-inspector" class="cot-inspector" style="flex: 1; min-width: 210px; margin-top: 0;"></div>
+            </div>
+            <div id="wrap-sim-edge-resp" class="hidden-block" style="margin-top: 0.65rem;">
+              <div class="canvas-wrap"><canvas id="canvas-sim-edge-resp" role="img" aria-label="Event-aligned energy response around selected transition"></canvas></div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Full-Width Bottom: Synchronized State Barcode S(t) + E(t), Z(t) Bidirectional Scrubber -->
+      <!-- Full-Width Bottom: Synchronized State Barcode S(t) + E(t), Z(t), P(t) Scrubber -->
       <div class="card">
         <div class="card-header">
-          <h3 data-i18n="hdrSimTimeline">Synchronized COT State-Transition Barcode S(t) &amp; Observables E(t), Z(t) (Click/Drag to Rewind Flow &amp; Graph)</h3>
+          <h3 data-i18n="hdrSimTimeline">Synchronized COT Barcode S(t), Energy E(t), Enstrophy Z(t) &amp; Persistence P(t) (Drag or ←/→ Keys to Rewind Flow &amp; Graph)</h3>
           <span id="meta-sim-scrub" class="card-meta">LIVE</span>
         </div>
-        <div class="canvas-wrap" style="cursor: ew-resize;"><canvas id="canvas-sim-timeline"></canvas></div>
+        <div class="canvas-wrap" style="cursor: ew-resize;">
+          <canvas id="canvas-sim-timeline" tabindex="0" role="slider" aria-label="Simulation timeline scrubber; use Left and Right arrow keys to rewind flow and transition graph"></canvas>
+        </div>
         <div class="legend-inline">
-          <span><span class="legend-dot" style="background:#007c83"></span>Kinetic energy E(t) (solid)</span>
+          <span><span class="legend-dot" style="background:#007c83"></span>Kinetic energy E(t)</span>
           <span><span class="legend-dot" style="background:#c47a1c"></span>Enstrophy Z(t) (dashed)</span>
-          <span><span class="legend-dot" style="background:#64748b"></span>Dotted vertical ticks: COT transitions S_u → S_v</span>
-          <span><span class="legend-dot" style="background:#dc2626"></span>Playhead / history scrub cursor</span>
+          <span><span class="legend-dot" style="background:#6b4c9a"></span>Total persistence P(t)</span>
+          <span><span class="legend-dot" style="background:#b45309"></span>Dashed amber line: user impulse / restore segment break</span>
+          <span><span class="legend-dot" style="background:#dc2626"></span>Playhead / rewind cursor</span>
         </div>
       </div>
 
       <div class="note-callout" data-i18n="noteSimDisclaimer">
-        As the 2D cavity flow evolves or responds to mouse vortex impulses on the left, each topological streamline pattern B+{...} dynamically forms a node S_k in the Transition Graph on the right, and topological bifurcations animate as directed transitions S_u → S_v. Click any graph node to view its saved 2D flow field or jump the solver to that state; drag the bottom timeline to rewind both the 2D flow field and graph state.
+        Streamline topology is extracted via a stellar-bilinear level-set Merge Tree with tunable persistence threshold τ (corners c0=TL, c1=BL, c2=BR per arXiv:2502.00664 Eq. 7). Points crossing the τ-band in the Persistence Diagram correspond directly to topological bifurcations in the COT Transition Graph.
       </div>
     </section>
 
-    <!-- TAB 2: COT Transition Graph & Corner Dynamics -->
-    <section id="panel-graph" class="tab-panel">
+    <!-- TAB 2: 25-Re Graph Diff, Edge Event Inspector & Topological Regime Atlas -->
+    <section id="panel-graph" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-graph">
       <div class="toolbar-card">
         <div class="toolbar-row">
           <div class="control-group">
@@ -166,6 +202,13 @@
           <div class="control-group">
             <label for="select-case-b" data-i18n="lblCaseB">Comparison Series (B):</label>
             <select id="select-case-b"></select>
+          </div>
+          <div class="control-group">
+            <label for="select-graph-view" data-i18n="lblGraphView">Graph View:</label>
+            <select id="select-graph-view">
+              <option value="side" data-i18n="optViewSide">Side-by-Side (A vs. B)</option>
+              <option value="union" data-i18n="optViewUnion">Canonical Union Diff (A ∪ B)</option>
+            </select>
           </div>
           <div class="control-group">
             <label for="select-error-policy" data-i18n="lblErrorPolicy">Error Policy:</label>
@@ -185,60 +228,89 @@
               <option value="4">4.0×</option>
             </select>
           </div>
-          <div class="control-group" style="flex: 1; min-width: 240px;">
-            <label for="slider-time" data-i18n="lblTimeScrub">Physical Time:</label>
+          <div class="control-group" style="flex: 1; min-width: 220px;">
+            <label for="slider-time" data-i18n="lblTimeScrub">Progress / Time:</label>
             <input id="slider-time" type="range" min="0" max="19999" value="0" style="flex: 1;" />
             <span id="time-readout" class="mono-badge">t = 5000.01</span>
           </div>
         </div>
       </div>
 
-      <div class="grid-two">
+      <div id="side-by-side-graphs" class="grid-two">
         <div class="card">
           <div class="card-header">
-            <h2 data-i18n="hdrGraphA">COT Transition Graph — Series A</h2>
+            <h2 data-i18n="hdrGraphA">COT Transition Graph — Series A (Click Node or Edge)</h2>
             <span id="meta-graph-a" class="card-meta">Re = 14000</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-graph-a"></canvas></div>
+          <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-graph-a" role="img" aria-label="Series A COT transition graph"></canvas></div>
           <div id="metrics-a" class="metrics-strip"></div>
           <div id="inspector-a" class="cot-inspector"></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h2 data-i18n="hdrGraphB">COT Transition Graph — Series B</h2>
+            <h2 data-i18n="hdrGraphB">COT Transition Graph — Series B (Click Node or Edge)</h2>
             <span id="meta-graph-b" class="card-meta">Re = 15400</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-graph-b"></canvas></div>
+          <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-graph-b" role="img" aria-label="Series B COT transition graph"></canvas></div>
           <div id="metrics-b" class="metrics-strip"></div>
           <div id="inspector-b" class="cot-inspector"></div>
+        </div>
+      </div>
+
+      <div id="union-diff-card" class="card hidden-block">
+        <div class="card-header">
+          <h2 data-i18n="hdrUnionGraph">Canonical Union Transition Diff Graph G(A ∪ B) — Shared vs. Exclusive Bifurcations</h2>
+          <span id="meta-union-jsd" class="card-meta">JSD = 0.000 bits</span>
+        </div>
+        <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-union-graph" role="img" aria-label="Canonical union transition diff graph"></canvas></div>
+        <div class="legend-inline">
+          <span><span class="legend-dot" style="background:#334155"></span>Shared states &amp; transitions (A ∩ B)</span>
+          <span><span class="legend-dot" style="background:#007c83"></span>Series A exclusive (A \ B)</span>
+          <span><span class="legend-dot" style="background:#c2410c"></span>Series B exclusive (B \ A, dashed arcs)</span>
+        </div>
+        <div id="union-metrics" class="metrics-strip"></div>
+        <div id="union-inspector" class="cot-inspector"></div>
+      </div>
+
+      <div id="card-dns-edge-inspector" class="card hidden-block">
+        <div class="card-header">
+          <h3 data-i18n="hdrDnsEdgeCard">Selected Directed Transition S_u → S_v — Event Occurrences &amp; ΔE(τ), ΔZ(τ) Response</h3>
+          <button id="btn-close-dns-edge" class="btn" type="button">Close</button>
+        </div>
+        <div id="dns-edge-details" class="cot-inspector" style="margin-top: 0; margin-bottom: 0.65rem;"></div>
+        <div class="grid-two" style="margin-bottom: 0;">
+          <div class="canvas-wrap"><canvas id="canvas-dns-edge-energy" role="img" aria-label="Event-aligned energy variation around transition"></canvas></div>
+          <div class="canvas-wrap"><canvas id="canvas-dns-edge-enstrophy" role="img" aria-label="Event-aligned enstrophy variation around transition"></canvas></div>
         </div>
       </div>
 
       <div class="grid-two">
         <div class="card">
           <div class="card-header">
-            <h3 data-i18n="hdrCavityA">2D Cavity Corner Topology — Series A</h3>
-            <span class="card-meta">[-1, 1]² schematic</span>
+            <h3 data-i18n="hdrCavityA">2D Cavity Corner Topology — Series A (c0=TL, c1=BL, c2=BR)</h3>
+            <span class="card-meta">[0, 1]² schematic</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-cavity-a"></canvas></div>
+          <div class="canvas-wrap"><canvas id="canvas-cavity-a" role="img" aria-label="Series A cavity corner topology schematic"></canvas></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h3 data-i18n="hdrCavityB">2D Cavity Corner Topology — Series B</h3>
-            <span class="card-meta">[-1, 1]² schematic</span>
+            <h3 data-i18n="hdrCavityB">2D Cavity Corner Topology — Series B (c0=TL, c1=BL, c2=BR)</h3>
+            <span class="card-meta">[0, 1]² schematic</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-cavity-b"></canvas></div>
+          <div class="canvas-wrap"><canvas id="canvas-cavity-b" role="img" aria-label="Series B cavity corner topology schematic"></canvas></div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3 data-i18n="hdrScrubber">Synchronized Symbolic COT Strip &amp; Global Kinetic Energy E(t) (Click/Drag to Scrub)</h3>
-          <span class="card-meta">t ∈ [5000.01, 5200.00], Δt = 0.01 (20,000 frames)</span>
+          <h3 data-i18n="hdrScrubber">Synchronized Symbolic COT Strip &amp; Global Kinetic Energy E(t) (Drag or ←/→ Keys to Scrub)</h3>
+          <span class="card-meta">t ∈ [5000.01, 5200.00], Δt = 0.01</span>
         </div>
-        <div class="canvas-wrap" style="cursor: ew-resize;"><canvas id="canvas-scrubber"></canvas></div>
+        <div class="canvas-wrap" style="cursor: ew-resize;">
+          <canvas id="canvas-scrubber" tabindex="0" role="slider" aria-label="Synchronized COT and energy time-series scrubber"></canvas>
+        </div>
         <div class="legend-inline">
           <span><span class="legend-dot" style="background:#007c83"></span>Series A Energy</span>
           <span><span class="legend-dot" style="background:#c47a1c"></span>Series B Energy</span>
@@ -247,9 +319,48 @@
         </div>
       </div>
 
+      <!-- NEW: 25-Reynolds Topological Regime Atlas (JS Divergence Matrix + Non-Markov Memory + Dwell Survival) -->
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-header">
+            <h3 data-i18n="hdrJsHeatmap">25-Reynolds Jensen–Shannon Edge-Flux Divergence Matrix (Click Cell)</h3>
+            <span class="card-meta">Re = 14000 … 16000</span>
+          </div>
+          <div class="canvas-wrap" style="cursor: pointer;">
+            <canvas id="canvas-js-heatmap" role="img" aria-label="25 by 25 Jensen-Shannon transition flux divergence heatmap"></canvas>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 1rem;">
+          <div class="card" style="margin-bottom: 0;">
+            <div class="card-header">
+              <h3 data-i18n="hdrMarkovMem">Topological Branching H₁ vs. Order-2 Non-Markov Phase Memory ΔH = H₁ − H₂</h3>
+              <span class="card-meta">jump-chain bits</span>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="canvas-markov-memory" role="img" aria-label="Order-1 jump entropy and Order-2 non-Markov memory gain across 25 Reynolds numbers"></canvas>
+            </div>
+            <div class="legend-inline">
+              <span><span class="legend-dot" style="background:#176a97"></span>Order-1 branching H₁(X_{n+1}|X_n)</span>
+              <span><span class="legend-dot" style="background:#c2410c"></span>Order-2 memory gain ΔH = I(X_{n+1}; X_{n-1}|X_n)</span>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 0;">
+            <div class="card-header">
+              <h3 data-i18n="hdrDwellSurv">Per-State Dwell-Time Survival Curves P(dwell ≥ τ) — Series A</h3>
+              <span id="meta-dwell-cv" class="card-meta">top states</span>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="canvas-dwell-survival" role="img" aria-label="Empirical per-state dwell-time survival curves"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
-          <h3 data-i18n="hdrStateTable">Topological States &amp; Occupancy Table — Series A (Click Row or Node to Inspect)</h3>
+          <h3 data-i18n="hdrStateTable">Topological States &amp; Occupancy Table — Series A (Click or Enter to Inspect)</h3>
         </div>
         <div class="data-table-wrap">
           <table id="table-states-a" class="data-table">
@@ -271,7 +382,7 @@
     </section>
 
     <!-- TAB 3: Symbolic Recurrence & Harmonic Diagnostics -->
-    <section id="panel-period" class="tab-panel">
+    <section id="panel-period" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-period">
       <div class="toolbar-card">
         <div class="toolbar-row">
           <div class="control-group">
@@ -301,7 +412,7 @@
           <h2 data-i18n="hdrAcrossRe">Held-Out Harmonic Phase Skill S_H &amp; Carrier Recurrence R_φ Across 25 Reynolds Numbers (Click Point)</h2>
           <span class="card-meta">Re = 14000 … 16000</span>
         </div>
-        <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-across-re"></canvas></div>
+        <div class="canvas-wrap" style="cursor: pointer;"><canvas id="canvas-across-re" role="img" aria-label="Harmonic phase skill and carrier recurrence across 25 Reynolds numbers"></canvas></div>
         <div class="legend-inline">
           <span><span class="legend-dot" style="background:#176a97"></span>Held-out Brier skill S_H (H=6)</span>
           <span><span class="legend-dot" style="background:#7aaec8"></span>S_H (H=3, dashed)</span>
@@ -309,13 +420,13 @@
           <span><span class="legend-dot" style="background:#007c83"></span>Symbolic recurrence R_φ at carrier T₀</span>
         </div>
         <div class="note-callout" data-i18n="notePeriod">
-          Highest recurrence peaks can select integer multiples m·T₀ (e.g., Re=14250 at 3T₀≈15.46, Re=15000 at 2T₀≈12.77). Comparing short carrier templates S_H with recurrence R_φ separates short oscillatory persistence from degradation of exact symbolic sequence repetition.
+          Carrier T₀ is estimated and sub-bin refined exclusively on the training prefix before scoring on the untouched suffix. Highest recurrence peaks can select subharmonic multiples m·T₀ (e.g., Re=14250 at 3T₀≈15.46, Re=15000 at 2T₀≈12.77).
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3 data-i18n="hdrHarmonicLive">Live Held-Out Harmonic Phase-Template Evaluation</h3>
+          <h3 data-i18n="hdrHarmonicLive">Training-Only Carrier Estimation &amp; Held-Out Phase-Template Evaluation</h3>
           <span id="meta-period-series" class="card-meta">Re = 15300</span>
         </div>
         <div id="harmonic-live-metrics" class="metrics-strip"></div>
@@ -324,10 +435,10 @@
       <div class="grid-two">
         <div class="card">
           <div class="card-header">
-            <h3 data-i18n="hdrRecurrenceCurve">Chance-Corrected Symbolic Recurrence R_ℓ (Exact Location-Labelled COT)</h3>
-            <span class="card-meta">dashed line: carrier T₀</span>
+            <h3 data-i18n="hdrRecurrenceCurve">Chance-Corrected Symbolic Recurrence R_ℓ (All Integer Lags)</h3>
+            <span id="meta-rec-coverage" class="card-meta">dashed line: carrier T₀</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-recurrence"></canvas></div>
+          <div class="canvas-wrap"><canvas id="canvas-recurrence" role="img" aria-label="Symbolic recurrence curve"></canvas></div>
         </div>
 
         <div class="card">
@@ -335,25 +446,26 @@
             <h3 data-i18n="hdrAcfCurve">Standardized Global Kinetic Energy Autocorrelation C_ℓ</h3>
             <span class="card-meta">dashed line: carrier T₀</span>
           </div>
-          <div class="canvas-wrap"><canvas id="canvas-acf"></canvas></div>
+          <div class="canvas-wrap"><canvas id="canvas-acf" role="img" aria-label="Kinetic energy autocorrelation curve"></canvas></div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3 data-i18n="hdrMatchedSpectra">Matched Normalized Spectra: COT One-Hot Indicator Sum vs. Global Energy PSD</h3>
+          <h3 data-i18n="hdrMatchedSpectra">Matched Normalized Spectra: COT Indicator Sum, Energy PSD &amp; Availability Window</h3>
           <span class="card-meta">f ∈ [0.025, 0.50] (periods 2–40)</span>
         </div>
-        <div class="canvas-wrap"><canvas id="canvas-spectra"></canvas></div>
+        <div class="canvas-wrap"><canvas id="canvas-spectra" role="img" aria-label="Matched normalized COT indicator and energy spectra"></canvas></div>
         <div class="legend-inline">
-          <span><span class="legend-dot" style="background:#176a97"></span>COT one-hot indicator power sum (relabel-invariant)</span>
-          <span><span class="legend-dot" style="background:#c47a1c"></span>Global kinetic energy Hann periodogram</span>
+          <span><span class="legend-dot" style="background:#176a97"></span>COT one-hot indicator power sum</span>
+          <span><span class="legend-dot" style="background:#c47a1c"></span>Global kinetic energy Hann PSD</span>
+          <span><span class="legend-dot" style="background:#94a3b8"></span>Observation availability-window PSD (dashed)</span>
         </div>
       </div>
     </section>
 
     <!-- TAB 4: Predictive Information & Custom Data -->
-    <section id="panel-dependence" class="tab-panel">
+    <section id="panel-dependence" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-dependence">
       <div class="toolbar-card">
         <div class="toolbar-row">
           <div class="control-group">
@@ -363,7 +475,7 @@
           <div class="control-group">
             <label for="select-te-mode" data-i18n="lblTeMode">Observable Pair:</label>
             <select id="select-te-mode">
-              <option value="corners" data-i18n="optCorners">Corner Categories (c0 ↔ c1)</option>
+              <option value="corners" data-i18n="optCorners">Corner Categories (c0=TL ↔ c1=BL)</option>
               <option value="quant3" data-i18n="optQuant3">Quantized Energy ↔ Enstrophy (3 bins)</option>
               <option value="quant4" data-i18n="optQuant4">Quantized Energy ↔ Enstrophy (4 bins)</option>
               <option value="quant6" data-i18n="optQuant6">Quantized Energy ↔ Enstrophy (6 bins)</option>
@@ -381,7 +493,7 @@
           </div>
           <div class="control-group">
             <label for="slider-te-block" data-i18n="lblTeBlock">Block Size:</label>
-            <input id="slider-te-block" type="range" min="150" max="1250" step="50" value="500" />
+            <input id="slider-te-block" type="range" min="50" max="1250" step="50" value="500" />
             <span id="val-te-block" class="mono-badge">500</span>
           </div>
           <button id="btn-recompute-te" class="btn btn-primary" type="button" data-i18n="btnRecomputeTe">Recompute TE &amp; Null</button>
@@ -391,16 +503,16 @@
       <div class="card">
         <div class="card-header">
           <h2 data-i18n="hdrLiveTe">Live Discrete Transfer Entropy &amp; Retained-Block Permutation Null</h2>
-          <span class="card-meta">held-out interval · exact 4! or Monte Carlo block null</span>
+          <span id="meta-te-eval-span" class="card-meta">held-out interval · exact 4!/5! or Monte Carlo block null</span>
         </div>
-        <div class="canvas-wrap"><canvas id="canvas-live-te"></canvas></div>
+        <div class="canvas-wrap"><canvas id="canvas-live-te" role="img" aria-label="Live Transfer Entropy and block permutation null curve"></canvas></div>
         <div class="legend-inline">
           <span><span class="legend-dot" style="background:#007c83"></span>Forward observed TE (dashed: block-null mean)</span>
           <span><span class="legend-dot" style="background:#ad4b22"></span>Reverse observed TE (dashed: block-null mean)</span>
         </div>
         <div id="te-live-summary" class="metrics-strip"></div>
         <div class="note-callout" data-i18n="noteDependence">
-          Observational prediction gain and Transfer Entropy measure conditional predictive information relative to a specified block-exchangeability null, not direct physical forcing. Global energy/enstrophy CCM does not substitute for local corner variables.
+          Observational prediction gain and Transfer Entropy measure conditional predictive information relative to a declared block-exchangeability null (exact 4!/5! or Monte Carlo), not direct physical forcing.
         </div>
       </div>
 
@@ -421,14 +533,14 @@
         </div>
         <div class="grid-two" style="margin-bottom: 0;">
           <div>
-            <div class="canvas-wrap"><canvas id="canvas-precomp-cat"></canvas></div>
+            <div class="canvas-wrap"><canvas id="canvas-precomp-cat" role="img" aria-label="Validated corner categorical Brier prediction gain"></canvas></div>
             <div class="legend-inline">
               <span><span class="legend-dot" style="background:#007c83"></span>c0 → c1 Brier gain</span>
               <span><span class="legend-dot" style="background:#ad4b22"></span>c1 → c0 Brier gain</span>
             </div>
           </div>
           <div>
-            <div class="canvas-wrap"><canvas id="canvas-precomp-ccm"></canvas></div>
+            <div class="canvas-wrap"><canvas id="canvas-precomp-ccm" role="img" aria-label="Validated strict-exclusion global energy and enstrophy CCM"></canvas></div>
             <div class="legend-inline">
               <span><span class="legend-dot" style="background:#176a97"></span>Energy manifold reconstructs Enstrophy</span>
               <span><span class="legend-dot" style="background:#8b5cf6"></span>Enstrophy manifold reconstructs Energy</span>
@@ -464,9 +576,12 @@
         </div>
 
         <div id="dropzone" class="dropzone">
-          <input id="file-input" type="file" accept=".tsv,.csv,.txt,.gz" style="display: none;" />
+          <input id="file-input" type="file" accept=".tsv,.csv,.txt,.gz" class="hidden-block" />
+          <div style="margin-bottom: 0.45rem;">
+            <button id="btn-browse-file" class="btn" type="button" data-i18n="btnBrowseFile">Choose Local File (.tsv / .csv / .gz)</button>
+          </div>
           <div data-i18n="dropPrompt">
-            Drag &amp; drop a local COT .tsv, *_frames.csv, .txt, or .gz file here (or click to browse) — 100% client-side, no upload
+            Drag &amp; drop a local COT .tsv, *_frames.csv, .txt, or .gz file here — 100% client-side, no fabricated missing columns
           </div>
         </div>
         <div id="custom-status" class="cot-inspector" style="margin-top: 0.6rem;">
@@ -476,7 +591,7 @@
     </section>
 
     <!-- TAB 5: Methodology & Citation -->
-    <section id="panel-reference" class="tab-panel">
+    <section id="panel-reference" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-reference">
       <div class="card">
         <div class="card-header">
           <h2 data-i18n="hdrScheme">End-to-End TFDA Computational Scheme</h2>
@@ -491,13 +606,13 @@
           <div class="card-header">
             <h3 data-i18n="hdrEquations">Core Mathematical Definitions</h3>
           </div>
-          <p><strong>1. Streamfunction–Vorticity Cavity Formulation</strong> (\(\Omega = [0,1]^2\), \(\psi|_{\partial\Omega}=0\)):</p>
+          <p><strong>1. Streamfunction–Vorticity Cavity Formulation &amp; Persistence Simplification</strong> (\(\Omega = [0,1]^2\), \(\psi|_{\partial\Omega}=0\)):</p>
           <div class="equation-block">
-            $$\frac{\partial \omega}{\partial t} + J(\omega,\psi) = \frac{1}{Re}\nabla^2 \omega, \qquad \nabla^2\psi = -\omega$$
+            $$\frac{\partial \omega}{\partial t} + J(\omega,\psi) = \frac{1}{Re}\nabla^2 \omega, \qquad \nabla^2\psi = -\omega, \qquad \mathrm{pers}(C) = |\psi_{\mathrm{ext}} - \psi_{\mathrm{sad}}| \ge \tau$$
           </div>
-          <p><strong>2. Chance-Corrected Symbolic Recurrence &amp; Held-Out Harmonic Skill</strong>:</p>
+          <p><strong>2. Chance-Corrected Symbolic Recurrence, Held-Out Harmonic Skill &amp; Jump Memory</strong>:</p>
           <div class="equation-block">
-            $$R_\ell = \frac{A_\ell - q_\ell}{1 - q_\ell}, \qquad S_H = 1 - \frac{\mathrm{Brier}_{\mathrm{test}}(\hat{p}_H)}{\mathrm{Brier}_{\mathrm{test}}(\bar{p}_{\mathrm{train}})}$$
+            $$R_\ell = \frac{A_\ell - q_\ell}{1 - q_\ell}, \qquad S_H = 1 - \frac{\mathrm{Brier}_{\mathrm{test}}(\hat{p}_H)}{\mathrm{Brier}_{\mathrm{test}}(\bar{p}_{\mathrm{train}})}, \qquad \Delta H_{\mathrm{mem}} = H(X_{n+1}\mid X_n) - H(X_{n+1}\mid X_n, X_{n-1})$$
           </div>
           <p><strong>3. Held-Out Categorical Prediction Gain &amp; Transfer Entropy</strong>:</p>
           <div class="equation-block">
@@ -512,20 +627,24 @@
 
         <div class="card">
           <div class="card-header">
-            <h3 data-i18n="hdrCliQuick">Python Package, Fluid Simulator &amp; CLI Quickstart</h3>
+            <h3 data-i18n="hdrCliQuick">Python Package, Fluid Simulator &amp; Reproducible CLI Quickstart</h3>
           </div>
           <pre class="code-block">pip install -e ".[plot]"
 
-# 1. Run 2D lid-driven cavity Navier-Stokes simulation, extract COTs &amp; plot streamlines
+# 1. Run 2D lid-driven cavity Navier-Stokes simulation, extract Merge-Tree COTs &amp; plot streamlines
 lid-cavity simulate --re 8500 --grid 65 --duration 20 --sample-step 0.02 --plot --out runs/sim-8500
 lid-cavity graph runs/sim-8500 --sample-step 0.02 --out runs/sim-8500-graph
 
-# 2. Or build transition graphs &amp; run declarative studies on bundled paper DNS (.tsv.gz)
+# 2. One-command reproduction of bundled 6-Re DNS transition graphs &amp; studies
+lid-cavity reproduce --data data --out runs/reference
+
+# 3. Or run individual graph / study / plot commands directly
 lid-cavity graph data --sample-step 0.01 --out runs/core-graphs
 lid-cavity study configs/period.json --out runs/period
 lid-cavity study configs/harmonic-period.json --out runs/harmonic
+lid-cavity plot period runs/period --out runs/period-figures
 
-# 3. Launch this interactive Web Demo locally
+# 4. Launch this interactive Web Demo locally
 lid-cavity serve --port 8765 --open</pre>
           <p style="font-size: 0.84rem; color: var(--ink-muted);">
             <strong>Open Simulation Data Guarantee:</strong> All bundled datasets in <code>data/*.tsv.gz</code> and <code>docs/data/*.json</code> are pure numerical 2D lid-driven cavity DNS and TFDA streamline outputs (\(Re \in [14000, 16000]\)). No non-public or proprietary sensor records are included.
@@ -554,17 +673,9 @@ lid-cavity serve --port 8765 --open</pre>
   doi           = {10.48550/arXiv.2502.00664},
   url           = {https://arxiv.org/abs/2502.00664}
 }</pre>
-        <p style="font-size: 0.84rem; color: var(--ink-muted); margin-bottom: 0;">
-          <strong>Acknowledgments:</strong> Consolidation and modernization of the research codebase, documentation, fluid simulation/visualization, and interactive GitHub Pages Web Demo were carried out with the assistance of Google Gemini / Claude / Codex.
-        </p>
       </div>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <span>MIT License · Takashi Sakajo, Takeshi Matsumoto, Shizuo Kaji, Tomoo Yokoyama &amp; Tomoki Uda</span>
-    <span><a href="https://arxiv.org/abs/2502.00664" target="_blank" rel="noopener">arXiv:2502.00664</a> · <a href="https://doi.org/10.48550/arXiv.2502.00664" target="_blank" rel="noopener">10.48550/arXiv.2502.00664</a></span>
-  </footer>
 
   <script type="module" src="./js/app.js"></script>
 </body>

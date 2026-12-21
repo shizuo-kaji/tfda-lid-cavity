@@ -42,5 +42,6 @@ def write_manifest(outdir, *, inputs, settings, results):
         "results": results,
     }
     (outdir / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False, default=str, allow_nan=False) + "\n"
+        json.dumps(manifest, indent=2, ensure_ascii=False, default=str, allow_nan=False) + "\n",
+        encoding="utf-8",
     )

@@ -1,10 +1,29 @@
 """Publication-style diagnostic figures from completed run tables (lazy matplotlib import)."""
 
+import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.signal import periodogram
+
+
+def _resolve_case_file(directory: Path, re_val: int, suffix: str) -> Path | None:
+    for prefix in (f"{re_val}", f"Re{re_val}", f"Re_{re_val}"):
+        candidate = directory / f"{prefix}_{suffix}"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _discover_reynolds_by_suffix(directory: Path, suffix: str) -> list[int]:
+    found = set()
+    for p in directory.glob(f"*_{suffix}"):
+        stem = p.name[: -len(f"_{suffix}")]
+        m = re.fullmatch(r"(?:Re_?)?(\d+)", stem)
+        if m:
+            found.add(int(m.group(1)))
+    return sorted(found)
 
 
 def _pyplot():
@@ -31,11 +50,7 @@ def plot_period_profiles(
     out_dir = run_dir if out_dir is None else Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if reynolds is None:
-        available = sorted(
-            int(p.name.split("_")[0])
-            for p in run_dir.glob("*_curves.csv")
-            if p.name.split("_")[0].isdigit()
-        )
+        available = _discover_reynolds_by_suffix(run_dir, "curves.csv")
         default_six = [14000, 15000, 15300, 15400, 15500, 16000]
         reynolds = [r for r in default_six if r in available] or available
     if not reynolds:
@@ -56,9 +71,15 @@ def plot_period_profiles(
         "Hann periodogram (period axis)",
     )
     ylabels = ("Corrected recurrence", "Energy ACF", "Fraction of spectral power")
-    for row, re in enumerate(reynolds):
-        profile = pd.read_csv(run_dir / f"{re}_curves.csv")
-        peaks = pd.read_csv(run_dir / f"{re}_candidates.csv")
+    for row, re_val in enumerate(reynolds):
+        curve_path = _resolve_case_file(run_dir, re_val, "curves.csv")
+        peak_path = _resolve_case_file(
+            run_dir, re_val, "full_candidates.csv"
+        ) or _resolve_case_file(run_dir, re_val, "candidates.csv")
+        if curve_path is None or peak_path is None:
+            raise ValueError(f"missing curves or candidates CSV for Re={re_val} in {run_dir}")
+        profile = pd.read_csv(curve_path)
+        peaks = pd.read_csv(peak_path)
         for col, method in enumerate(("recurrence", "acf", "fft")):
             ax = axes[row, col]
             p = profile[profile.method == method]
@@ -68,7 +89,7 @@ def plot_period_profiles(
             ax.axhline(0, color=".7", lw=0.5)
             ax.grid(alpha=0.15)
             ax.set_xlim(*xlim)
-            ax.set_ylabel(f"Re = {re}\n{ylabels[col]}" if col == 0 else ylabels[col])
+            ax.set_ylabel(f"Re = {re_val}\n{ylabels[col]}" if col == 0 else ylabels[col])
             if row == 0:
                 ax.set_title(titles[col])
             if row == len(reynolds) - 1:
@@ -119,11 +140,25 @@ def plot_harmonic_diagnostics(run_dir: Path, out_dir: Path | None = None) -> lis
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = pd.read_csv(run_dir / "summary.csv").sort_values("reynolds")
     fig, axes = plt.subplots(2, 1, figsize=(7.0, 5.0), sharex=True, layout="constrained")
-    series_specs = [
-        ("test_skill_H3", "$H=3$", "#88b8cf", "^--"),
-        ("carrier_test_skill", "$H=6$", "#176a97", "o-"),
-        ("test_skill_H12", "$H=12$", "#c47a1c", "s-"),
-    ]
+    primary_label = "Primary $H$"
+    manifest_path = run_dir / "manifest.json"
+    if manifest_path.is_file():
+        import json
+
+        meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+        h_cfg = meta.get("settings", {}).get("parameters", {}).get("harmonics")
+        if h_cfg is not None:
+            primary_label = f"$H={h_cfg}$"
+    extra_h = sorted(
+        int(c.removeprefix("test_skill_H"))
+        for c in summary.columns
+        if c.startswith("test_skill_H") and c.removeprefix("test_skill_H").isdigit()
+    )
+    styles = [("#88b8cf", "^--"), ("#c47a1c", "s-"), ("#2b8a3e", "d:")]
+    series_specs = [("carrier_test_skill", primary_label, "#176a97", "o-")]
+    for idx_h, h_val in enumerate(extra_h):
+        col_c, sty_c = styles[idx_h % len(styles)]
+        series_specs.append((f"test_skill_H{h_val}", f"$H={h_val}$", col_c, sty_c))
     for col, label, color, style in series_specs:
         if col in summary:
             axes[0].plot(
@@ -177,10 +212,19 @@ def plot_matched_spectra(
         squeeze=False,
         layout="constrained",
     )
-    for idx, (re, ax) in enumerate(zip(reynolds, axes.flat)):
-        spec = pd.read_csv(harmonic_dir / f"{re}_indicator_spectrum.csv")
-        frame = pd.read_csv(frames_dir / f"{re}_frames.csv")
-        freq, en_psd = periodogram(frame.energy.to_numpy(), fs=sample_rate, window="hann")
+    for idx, (re_val, ax) in enumerate(zip(reynolds, axes.flat)):
+        spec_path = _resolve_case_file(harmonic_dir, re_val, "indicator_spectrum.csv")
+        frame_path = _resolve_case_file(frames_dir, re_val, "frames.csv")
+        if spec_path is None or frame_path is None:
+            raise ValueError(f"missing spectrum or frames CSV for Re={re_val}")
+        spec = pd.read_csv(spec_path)
+        frame = pd.read_csv(frame_path)
+        fs = sample_rate
+        if "time" in frame and len(frame) > 1:
+            dt_est = float(np.median(np.diff(frame.time.to_numpy(float))))
+            if dt_est > 0:
+                fs = 1.0 / dt_est
+        freq, en_psd = periodogram(frame.energy.to_numpy(), fs=fs, window="hann")
         sel_cot = (spec.frequency >= 0.025) & (spec.frequency <= 0.5)
         sel_en = (freq >= 0.025) & (freq <= 0.5)
         ax.plot(
@@ -198,7 +242,7 @@ def plot_matched_spectra(
             linewidth=1.1,
         )
         ax.set(xlim=(0.025, 0.5), ylim=(-0.025, 1.06))
-        ax.set_title(f"({chr(ord('a') + idx)}) $Re={re}$", loc="left", fontsize=9)
+        ax.set_title(f"({chr(ord('a') + idx)}) $Re={re_val}$", loc="left", fontsize=9)
         ax.grid(alpha=0.2)
     axes[0, 0].legend(fontsize=8)
     fig.supxlabel("Frequency $f$ (inverse flow time)", fontsize=10)
@@ -225,22 +269,36 @@ def plot_dependence_comparison(
     fig, axes = plt.subplots(
         len(reynolds), 2, figsize=(11, 2.6 * len(reynolds)), squeeze=False, layout="constrained"
     )
-    for row, re in enumerate(reynolds):
+    for row, re_val in enumerate(reynolds):
         ax_l = axes[row, 0]
-        for a, b, color in [("c0", "c1", "#007C83"), ("c1", "c0", "#AD4B22")]:
-            p = categorical_dir / f"{re}_{a}_to_{b}_curve.csv"
-            if p.is_file():
+        for dir_idx, (a, b, color) in enumerate([("c0", "c1", "#007C83"), ("c1", "c0", "#AD4B22")]):
+            p = _resolve_case_file(
+                categorical_dir, re_val, f"{a}_to_{b}_curve.csv"
+            ) or _resolve_case_file(categorical_dir, re_val, f"direction{dir_idx}_curve.csv")
+            if p is not None and p.is_file():
                 df = pd.read_csv(p)
-                df = df[df.horizon == 30]
+                pos_h = df[df.horizon > 0]
+                target_h = (
+                    30
+                    if (df.horizon == 30).any()
+                    else (
+                        int(pos_h.horizon.iloc[0]) if not pos_h.empty else int(df.horizon.iloc[0])
+                    )
+                )
+                df = df[df.horizon == target_h]
                 s = df.groupby("library_size").incremental_gain.agg(["mean", "min", "max"])
                 ax_l.plot(s.index, s["mean"], "o-", label=f"{a} -> {b}", color=color)
                 ax_l.fill_between(s.index, s["min"], s["max"], alpha=0.12, color=color)
         ax_l.axhline(0, color=".4", ls="--", lw=0.8)
-        ax_l.set_ylabel(f"Re={re}\nIncremental Brier gain")
+        ax_l.set_ylabel(f"Re={re_val}\nIncremental Brier gain")
         ax_l.grid(alpha=0.15)
 
         ax_r = axes[row, 1]
-        ccm_candidates = [ccm_dir / f"Re{re}" / f"Re{re}_curve.csv", ccm_dir / f"Re{re}_curve.csv"]
+        ccm_candidates = [
+            ccm_dir / f"Re{re_val}" / f"Re{re_val}_curve.csv",
+            ccm_dir / f"Re{re_val}_curve.csv",
+            ccm_dir / f"{re_val}_curve.csv",
+        ]
         ccm_path = next((c for c in ccm_candidates if c.is_file()), None)
         if ccm_path is not None:
             df = pd.read_csv(ccm_path)
@@ -531,8 +589,13 @@ def plot_flow_simulation(sim_dir: Path, out_dir: Path | None = None) -> list[Pat
     ax_ts = fig_int.add_subplot(gs_bot[1], sharex=ax_bar)
 
     max_rank = max(0, int(np.max(ts_rank)))
+    has_unresolved = bool(np.any(ts_rank < 0))
+    unresolved_slot = max_rank + 1
     cmap_list = [node_color(r) for r in range(max_rank + 1)]
-    clamped_ranks = np.where(ts_rank >= 0, ts_rank, 0)
+    if has_unresolved:
+        cmap_list.append("#cbd5e1")
+    clamped_ranks = np.where(ts_rank >= 0, ts_rank, unresolved_slot if has_unresolved else 0)
+    upper_v = (unresolved_slot if has_unresolved else max_rank) + 0.5
     t_edges = (
         np.concatenate(
             [
@@ -550,7 +613,7 @@ def plot_flow_simulation(sim_dir: Path, out_dir: Path | None = None) -> list[Pat
         clamped_ranks[None, :],
         cmap=ListedColormap(cmap_list),
         vmin=-0.5,
-        vmax=max_rank + 0.5,
+        vmax=upper_v,
         shading="flat",
     )
     jump_idx = np.flatnonzero(np.diff(clamped_ranks) != 0)

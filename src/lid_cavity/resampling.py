@@ -70,11 +70,11 @@ def exact_block_permutations(values, block_size, *, minimum_blocks=4, max_blocks
     return outputs, n_blocks
 
 
-def monte_carlo_p(observed, null):
+def monte_carlo_p(observed, null, *, tol=1e-12):
     null = np.asarray(null, float)
     if not len(null) or not np.isfinite(null).all() or not np.isfinite(observed):
         raise ValueError("finite observed and nonempty null statistics required")
-    return float((1 + np.count_nonzero(null >= observed)) / (len(null) + 1))
+    return float((1 + np.count_nonzero(null >= observed - tol)) / (len(null) + 1))
 
 
 def exact_permutation_p(observed, all_permutation_stats, *, tol=1e-12):

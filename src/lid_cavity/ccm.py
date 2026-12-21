@@ -236,9 +236,10 @@ def scaling_sensitivity(
     for name in (columns, target):
         train_vals = frame[name].iloc[train_slice]
         scaled[name] = (frame[name] - train_vals.mean()) / train_vals.std(ddof=0)
+    normalized = {name: tuple(int(x) for x in setting) for name, setting in selected.items()}
     rows = []
-    for dimension, delay in sorted(set(selected.values())):
-        keep = [name for name, setting in selected.items() if tuple(setting) == (dimension, delay)]
+    for dimension, delay in sorted(set(normalized.values())):
+        keep = [name for name, setting in normalized.items() if setting == (dimension, delay)]
         for label, df in (("raw", frame), ("training_standardized", scaled)):
             curve = convergence(
                 df.iloc[test_slice].reset_index(drop=True),

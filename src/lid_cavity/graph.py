@@ -119,12 +119,14 @@ def build_graph(frame, *, sample_step, min_run_samples=1, mode="jump", error_pol
             skipped_error_frames=previous.get("skipped_error_frames", 0) + skipped,
             skip_transitions=previous.get("skip_transitions", 0) + int(skipped > 0),
         )
-    nodes = pd.DataFrame(
-        node_records,
-        columns=list(node_records[0])
-        if node_records
-        else ["node_id", "label", "sample_count", "visits", "exposure_time"],
-    )
+    base_cols = ["node_id", "label", "sample_count", "visits", "exposure_time"]
+    obs_cols = [
+        col
+        for name in OBSERVABLES
+        for col in (f"{name}_count", f"{name}_mean")
+        if any(col in rec for rec in node_records)
+    ]
+    nodes = pd.DataFrame(node_records, columns=[*base_cols, *obs_cols])
     return GraphResult(result, runs, nodes, graph)
 
 
@@ -176,4 +178,61 @@ def transition_spectrum(graph):
             "modulus": np.abs(values),
             "angle_cycles": np.angle(values) / (2 * np.pi),
         }
+    )
+
+
+def transition_js_divergence(graph_a, graph_b) -> float | None:
+    """Jensen-Shannon divergence (bits, in [0, 1]) between edge-flux distributions of two graphs."""
+    edges_a = {(u, v): float(d.get("weight", 0.0)) for u, v, d in graph_a.edges(data=True)}
+    edges_b = {(u, v): float(d.get("weight", 0.0)) for u, v, d in graph_b.edges(data=True)}
+    tot_a = sum(edges_a.values())
+    tot_b = sum(edges_b.values())
+    if tot_a <= 0 or tot_b <= 0:
+        return None
+    keys = sorted(set(edges_a) | set(edges_b))
+    p = np.array([edges_a.get(k, 0.0) / tot_a for k in keys], dtype=float)
+    q = np.array([edges_b.get(k, 0.0) / tot_b for k in keys], dtype=float)
+    m = 0.5 * (p + q)
+    ratio_p = np.divide(p, m, out=np.ones_like(p), where=(p > 0) & (m > 0))
+    ratio_q = np.divide(q, m, out=np.ones_like(q), where=(q > 0) & (m > 0))
+    kl_pm = float(np.sum(np.where(p > 0, p * np.log2(ratio_p), 0.0)))
+    kl_qm = float(np.sum(np.where(q > 0, q * np.log2(ratio_q), 0.0)))
+    return float(max(0.0, min(1.0, 0.5 * (kl_pm + kl_qm))))
+
+
+def dwell_time_summary(runs: pd.DataFrame) -> pd.DataFrame:
+    """Summarize per-state dwell-time statistics and regularity (CV < 1 indicates phase clock)."""
+    valid = runs.loc[runs.included.astype(bool)]
+    if valid.empty:
+        return pd.DataFrame(
+            columns=[
+                "state",
+                "visits",
+                "mean_dwell",
+                "median_dwell",
+                "max_dwell",
+                "std_dwell",
+                "cv_dwell",
+            ]
+        )
+    rows = []
+    for state, grp in valid.groupby("state", sort=True):
+        d = grp.exposure_time.to_numpy(float)
+        mean_d = float(np.mean(d))
+        std_d = float(np.std(d, ddof=1)) if len(d) > 1 else 0.0
+        rows.append(
+            {
+                "state": state,
+                "visits": len(d),
+                "mean_dwell": mean_d,
+                "median_dwell": float(np.median(d)),
+                "max_dwell": float(np.max(d)),
+                "std_dwell": std_d,
+                "cv_dwell": float(std_d / mean_d) if mean_d > 0 else 0.0,
+            }
+        )
+    return (
+        pd.DataFrame(rows)
+        .sort_values(["visits", "state"], ascending=[False, True])
+        .reset_index(drop=True)
     )

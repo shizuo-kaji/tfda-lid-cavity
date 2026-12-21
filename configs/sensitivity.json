@@ -10,7 +10,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re14000_baseline",
-      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "path": "../runs/core-graphs/14000_frames.csv",
       "reynolds": 14000
     },
     {
@@ -20,7 +20,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re15000_baseline",
-      "path": "../../runs/protocol-graphs-20260929/15000_frames.csv",
+      "path": "../runs/core-graphs/15000_frames.csv",
       "reynolds": 15000
     },
     {
@@ -30,7 +30,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re15300_baseline",
-      "path": "../../runs/protocol-graphs-20260929/15300_frames.csv",
+      "path": "../runs/core-graphs/15300_frames.csv",
       "reynolds": 15300
     },
     {
@@ -40,7 +40,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re15400_baseline",
-      "path": "../../runs/protocol-graphs-20260929/15400_frames.csv",
+      "path": "../runs/core-graphs/15400_frames.csv",
       "reynolds": 15400
     },
     {
@@ -50,7 +50,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re15500_baseline",
-      "path": "../../runs/protocol-graphs-20260929/15500_frames.csv",
+      "path": "../runs/core-graphs/15500_frames.csv",
       "reynolds": 15500
     },
     {
@@ -60,7 +60,7 @@
       "sample_step": 0.01,
       "initial_condition": "unverified",
       "id": "Re16000_baseline",
-      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "path": "../runs/core-graphs/16000_frames.csv",
       "reynolds": 16000
     },
     {
@@ -130,7 +130,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re14000_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/14000_frames.csv",
+      "path": "../runs/core-graphs/14000_frames.csv",
       "reynolds": 14000,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
@@ -212,7 +212,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re15000_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/15000_frames.csv",
+      "path": "../runs/core-graphs/15000_frames.csv",
       "reynolds": 15000,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
@@ -294,7 +294,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re15300_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/15300_frames.csv",
+      "path": "../runs/core-graphs/15300_frames.csv",
       "reynolds": 15300,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
@@ -376,7 +376,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re15400_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/15400_frames.csv",
+      "path": "../runs/core-graphs/15400_frames.csv",
       "reynolds": 15400,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
@@ -458,7 +458,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re15500_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/15500_frames.csv",
+      "path": "../runs/core-graphs/15500_frames.csv",
       "reynolds": 15500,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
@@ -540,7 +540,7 @@
       "sample_step": 0.02,
       "initial_condition": "unverified",
       "id": "Re16000_sample_step_0p02",
-      "path": "../../runs/protocol-graphs-20260929/16000_frames.csv",
+      "path": "../runs/core-graphs/16000_frames.csv",
       "reynolds": 16000,
       "stride": 2,
       "data_origin": "every second observation of existing 0.01 data; fixed offset 0"
