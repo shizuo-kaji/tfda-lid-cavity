@@ -167,7 +167,7 @@ export class TrajectoryHistoryStore {
 
   /**
    * Locate the best stored (psi, omega) snapshot for replay index targetIdx, strictly
-   * preferring frames with the exact same topological state nodeId (fixes Codex F11).
+   * preferring frames with the exact same topological state nodeId.
    */
   findFieldForFrame(targetIdx) {
     if (targetIdx < 0 || targetIdx >= this.history.length) {

@@ -333,7 +333,7 @@ class ModernizedPackageTests(unittest.TestCase):
                     )
                     self.assertEqual(resolved.parent.name, "core-graphs")
 
-        # Codex F3 regression: identical permutation joint histograms must yield p == 1.0
+        # Regression: identical permutation joint histograms must yield p == 1.0
         x = [1, 2, 1, 1, 2, 0, 0, 2, 2, 2, 2, 2, 2, 1, 0, 0, 1, 0, 0]
         y = np.resize([1, 2, 2], 19)
         df_te = pd.DataFrame({"time": np.arange(19, dtype=float), "x": x, "y": y})
@@ -342,7 +342,7 @@ class ModernizedPackageTests(unittest.TestCase):
         )
         self.assertEqual(te_sum["p_block_exchangeability"], 1.0)
 
-        # Codex F23 regression: dense_discrete_te sparse fallback preserves bijective relabeling
+        # Regression: dense_discrete_te sparse fallback preserves bijective relabeling
         n = 128
         xa = np.tile(np.arange(n), n)
         za = np.repeat(np.arange(n), n)[:, None]
@@ -362,7 +362,7 @@ class ModernizedPackageTests(unittest.TestCase):
         )
         self.assertAlmostEqual(c_signed, c_unsigned, places=12)
 
-        # Codex F22 & F24: categorical np.nan missingness in period_curve and graph node schema
+        # Regression: categorical np.nan missingness in period_curve and graph node schema
         p_df = period_curve(
             ["A", "B", np.nan, "B"] * 4,
             np.arange(16, dtype=float),
@@ -397,7 +397,7 @@ class ModernizedPackageTests(unittest.TestCase):
         self.assertEqual(transition_js_divergence(g_res.graph, g_res.graph), 0.0)
 
     def test_ghia_re1000_validation_and_low_re_exact_clock(self):
-        # Low-Re IMEX step lands on exact physical clock without clamping drift (Codex F9)
+        # Low-Re IMEX step lands on exact physical clock without clamping drift
         low_sol = CavityFlowSolver(reynolds=100.0, grid_points=33)
         low_sol.dt = 0.005
         low_sol.step(10)

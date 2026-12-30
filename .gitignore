@@ -10,3 +10,16 @@ dist/
 .DS_Store
 Thumbs.db
 runs/
+
+# Local research notes and agent files
+/research/
+/.claude/
+/.codex/
+/.serena/
+**/.codex_work/
+**/AGENTS.md
+**/agents.md
+CLAUDE.md
+GEMINI.md
+**/HANDOFF.md
+desktop.ini

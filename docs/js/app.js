@@ -1054,7 +1054,7 @@ function renderTab2() {
   const currentUnp = getUnpacked(state.periodKey);
   const activeReNum = /^\d+$/.test(state.periodKey) ? parseInt(state.periodKey, 10) : null;
 
-  // Dynamic lower bound so negative recurrence (e.g. Re=15950 R_phi = -0.042) is never clipped (fixes Codex F26)
+  // Dynamic lower bound so negative recurrence (e.g. Re=15950 R_phi = -0.042) is never clipped
   const minAcrossY = Math.min(-0.06, ...rPhi, ...sH3, ...sH6, ...sH12) - 0.02;
   state.acrossChartGeom = drawScientificChart(
     document.getElementById("canvas-across-re"),
@@ -1081,7 +1081,7 @@ function renderTab2() {
   const maxP = Math.min(state.maxLag, maxSpan);
   const minP = Math.min(2.0, maxP * 0.35);
 
-  // Full integer-lag recurrence curve (lagStride = 1, memoized; fixes Codex F13 & Claude F13)
+  // Full integer-lag recurrence curve (lagStride = 1, memoized)
   const rec = getCachedRecurrence(state.periodKey, currentUnp, minP, maxP);
   const minCov =
     rec.coverage.length > 0 ? Math.min(...rec.coverage) : 0;
@@ -1090,7 +1090,7 @@ function renderTab2() {
       ? `pair coverage ≥ ${(100 * minCov).toFixed(1)}%`
       : "single-state / short series";
 
-  // Strictly training-only carrier estimation (reuses precomputed 50% carrier only when trainSplit === 0.5 and H === 6; fixes Codex F12)
+  // Strictly training-only carrier estimation (reuses precomputed 50% carrier only when trainSplit === 0.5 and H === 6)
   const presetCase = activeReNum ? cases.find((c) => c.reynolds === activeReNum) : null;
   let carrierT = NaN;
   if (presetCase && Math.abs(state.trainSplit - 0.5) < 1e-6 && state.harmonics <= 12) {
@@ -1561,7 +1561,7 @@ function registerCustomCase(key, caseObj) {
   populateSeriesDropdowns();
   cachedGraphAKey = "";
   cachedUnionKey = "";
-  // Only render the currently visible active tab so hidden 0-width canvases never throw (fixes Codex F5)
+  // Only render the currently visible active tab so hidden 0-width canvases never throw
   renderActiveTab(true);
 }
 
@@ -1765,7 +1765,7 @@ function wireEvents() {
     renderTabSim();
   });
 
-  // Restore live 2D fluid solver to the exact inspected node (matches replay & pinned node; fixes Codex F11)
+  // Restore live 2D fluid solver to the exact inspected node (matches replay & pinned node)
   document.getElementById("btn-restore-node").addEventListener("click", () => {
     const hist = state.sim.history;
     if (!hist.length) return;
@@ -2154,7 +2154,7 @@ function startMainLoop() {
     } else if (state.activeTab === "panel-graph" && state.playing) {
       const unpA = getUnpacked(state.keyA);
       if (unpA) {
-        // Fractional playback accumulator so 0.25x and 0.5x are refresh-rate independent (fixes Codex F26)
+        // Fractional playback accumulator so 0.25x and 0.5x are refresh-rate independent
         state.playCarry += dtSec * 140 * state.speed;
         const stepFrames = Math.floor(state.playCarry);
         if (stepFrames >= 1) {
@@ -2170,7 +2170,7 @@ function startMainLoop() {
 }
 
 async function init() {
-  // Start preset JSON fetch immediately in parallel with non-blocking Web Worker spin-up (fixes Claude F3)
+  // Start preset JSON fetch immediately in parallel with non-blocking Web Worker spin-up
   const dataPromise = Promise.all([
     fetch("./data/summary_25re.json"),
     fetch("./data/trajectories_25re.json"),

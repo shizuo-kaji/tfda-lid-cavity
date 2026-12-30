@@ -554,7 +554,7 @@ export function drawCavitySchematic(canvas, frameState, lang = "en") {
   const { ctx, width, height, hidden } = setupHiDPICanvas(canvas, 210);
   if (hidden || width < 72) return;
 
-  // Guard narrow viewports so size is strictly >= 40 and ellipse radii are NEVER negative (fixes Codex F5)
+  // Guard narrow viewports so size is strictly >= 40 and ellipse radii are NEVER negative
   const showSideLegend = width >= 250;
   const size = Math.max(40, Math.min(showSideLegend ? width - 160 : width - 36, height - 42, 152));
   const x0 = 18;
@@ -752,7 +752,7 @@ export function drawTimeSeriesScrubber(canvas, unpackedA, unpackedB, cursorFrac)
     let started = false;
     for (let i = 0; i < arr.length; i += stridePoints) {
       if (!Number.isFinite(arr[i])) continue;
-      // Align consistently by normalized progress [0, 1] when t0/duration differ (fixes Codex F26)
+      // Align consistently by normalized progress [0, 1] when t0/duration differ
       const frac = arr.length > 1 ? i / (arr.length - 1) : 0;
       const x = xOfFrac(frac);
       const y = eTop + eH - 5 - ((arr[i] - lo) / span) * (eH - 10);

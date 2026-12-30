@@ -380,7 +380,7 @@ def run_cavity_simulation(
     cot_rows = []
     energy_rows = []
     snap_times, snap_psi, snap_omega, snap_meta = [], [], [], []
-    # Cache representative snapshots by LOCATION-ANNOTATED state identity (fixes Codex F10)
+    # Cache representative snapshots by LOCATION-ANNOTATED state identity
     rep_by_state: dict[str, dict[str, object]] = {}
 
     solver.time = 0.0

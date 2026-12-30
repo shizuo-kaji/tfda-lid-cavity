@@ -26,8 +26,6 @@ Key methodological components in `lid-cavity`:
 - **Observational Predictive Information & Strict-Exclusion CCM** (`categorical.py`, `information.py`, `continuous_information.py`, `ccm.py`, `ccm_neighbors.py`, `resampling.py`): Train / validation / held-out test splits separated by embedding-span gaps, multi-category Brier prediction gain, discrete and Frenzel–Pompe/KSG-1 nearest-neighbor Transfer Entropy, retained-observation block-permutation nulls (including exact $4! = 24$ enumeration and family-wide Holm correction), and exact original-clock neighbor exclusion for `pyEDM` 2.3.1.
 - **Write-Once Provenance** (`provenance.py`, `study.py`): Every CLI or JSON study run writes a fresh directory with `manifest.json` recording SHA-256 digests of all inputs and package modules.
 
-Methodological specifications and validation records are documented in [docs/protocol/accepted-protocol.md](docs/protocol/accepted-protocol.md) and [docs/protocol/protocol-validation.md](docs/protocol/protocol-validation.md).
-
 ## Installation
 
 Requires Python 3.11 or newer. Core dependencies are minimal (`numpy`, `pandas`, `scipy`, `networkx`).

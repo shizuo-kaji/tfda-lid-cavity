@@ -424,7 +424,7 @@ function renderFieldToOffscreen(psi, omega, uLid, n, h, fieldMode) {
         const pv = psi[simRow + i];
         rgb = pv < 0 ? rdbuColor(pv, Math.abs(psiMin)) : rdbuColor(pv, Math.max(1e-4, psiMax));
       } else {
-        // Exact no-slip wall velocities: 0 on stationary walls, uLid on moving top lid (fixes Codex F25)
+        // Exact no-slip wall velocities: 0 on stationary walls, uLid on moving top lid
         let u = 0.0;
         let v = 0.0;
         if (j === n - 1) {

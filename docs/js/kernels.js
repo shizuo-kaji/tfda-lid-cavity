@@ -920,7 +920,7 @@ export function indicatorSpectrum(states, nStates, dt) {
     return { frequency: freq, power: sumPower, availabilityPower: availPower };
   }
 
-  // Cap spectral sum to top 48 occupied states if high-cardinality custom file is loaded (Codex F27)
+  // Cap spectral sum to top 48 occupied states if high-cardinality custom file is loaded
   let catIndices = Array.from({ length: nStates }, (_, c) => c).filter((c) => counts[c] > 0);
   if (catIndices.length > 48) {
     catIndices.sort((a, b) => counts[b] - counts[a]);
@@ -1030,7 +1030,7 @@ function fitHarmonicCoefficients(states, nStates, dt, trainSamples, freq, harmon
 
 /**
  * Estimate the dominant carrier period strictly from the training prefix states[0..trainSamples-1]
- * with sub-bin ridge-loss refinement (zero held-out evaluation leakage; fixes Codex F12).
+ * with sub-bin ridge-loss refinement (zero held-out evaluation leakage).
  */
 export function estimateTrainingCarrier(
   states,
@@ -1313,7 +1313,7 @@ function discreteTeSingle(source, target, nBins, history, delay, horizon) {
   }
   if (valid === 0) return { te: NaN, validTuples: 0 };
 
-  // Collect terms in deterministic sorted value order and use Neumaier compensated summation (Codex F3)
+  // Collect terms in deterministic sorted value order and use Neumaier compensated summation
   const terms = [];
   for (let x = 0; x < nBins; x++) {
     for (let z = 0; z < pastStates; z++) {
@@ -1398,7 +1398,7 @@ export function discreteTransferEntropyWithNull(
   const finiteObs = observed.filter((v) => Number.isFinite(v));
   const obsMax = finiteObs.length ? Math.max(...finiteObs) : NaN;
 
-  // Never silently alter requested blockSize without reporting; require >= 4 blocks & valid support (Codex F14)
+  // Never silently alter requested blockSize without reporting; require >= 4 blocks & valid support
   const nBlocks = blockSize > maxSpan ? Math.floor(validCount / blockSize) : 0;
   if (nBlocks < 4 || minTuples < 8 || !Number.isFinite(obsMax)) {
     return {
@@ -1503,7 +1503,7 @@ export function generateSyntheticCase(
   { samples = 6000, dt = 0.01, errorRate = 0.012, jitter = 0.015, seed = 42 } = {}
 ) {
   const rng = mulberry32(seed);
-  // Build templates directly from intended corner tuples so decoded (c0, c1, c2) match 100% (fixes Codex F16)
+  // Build templates directly from intended corner tuples so decoded (c0, c1, c2) match 100%
   const baseTuples = [
     [1, 1, 1],
     [3, 2, 1],
@@ -1596,7 +1596,7 @@ export function generateSyntheticCase(
     const wrapped = ((phase % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     let idx = Math.floor((wrapped / (2 * Math.PI)) * 6);
     if (modAmp > 0.2 && (idx === 1 || idx === 3) && sub > 0.35 - 0.25 * modAmp) {
-      // Pure 3-cycle subharmonic index (modulo 3 -> templates 6, 7, 8; fixes 12*T0 beat in Codex F16)
+      // Pure 3-cycle subharmonic index (modulo 3 -> templates 6, 7, 8; avoids spurious 12*T0 beat)
       idx = 6 + (Math.floor(phase / (2 * Math.PI)) % 3);
     }
     states[i] = Math.max(0, Math.min(templates.length - 1, idx));
@@ -1724,7 +1724,7 @@ export function annotateCotRow(cotStr, infoStr, centers = DEFAULT_CENTERS) {
       d2: (x - cx) * (x - cx) + (y - cy) * (y - cy),
     }));
     dists.sort((a, b) => a.d2 - b.d2);
-    // Exact tie rejection matching Python src/lid_cavity/cot.py:68-71 (fixes Codex F21)
+    // Exact tie rejection matching Python src/lid_cavity/cot.py:68-71
     if (dists.length > 1 && Math.abs(dists[0].d2 - dists[1].d2) <= 1e-8 + 1e-5 * Math.abs(dists[1].d2)) {
       return null;
     }
@@ -1891,7 +1891,7 @@ export function parseCustomFileText(text, filename = "custom.csv") {
     throw new Error("No valid topological or categorical state rows found in file.");
   }
 
-  // Honest observable availability: never fabricate sinusoids for missing energy/enstrophy (Claude F2 / Codex F4)
+  // Honest observable availability: never fabricate sinusoids for missing energy/enstrophy
   const hasObservables = idxEnergy >= 0 && finiteEnergyCount >= Math.min(16, n);
   const hasEnstrophy = idxEnstrophy >= 0 && finiteEnstrophyCount >= Math.min(16, n);
 

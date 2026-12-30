@@ -124,7 +124,7 @@ test("Training-only harmonic carrier estimation is strictly invariant to held-ou
 });
 
 test("Marching Squares asymptotic decider Q = a00*a11 - a10*a01 is sign-invariant", () => {
-  // Codex F20 counterexample: [[1, -2], [-2, 1]] has saddle -0.5 < 0 -> positive corners disconnected
+  // Saddle-decider counterexample: [[1, -2], [-2, 1]] has saddle -0.5 < 0 -> positive corners disconnected
   const cellPos = new Float64Array([1, -2, -2, 1]);
   const cellNeg = new Float64Array([-1, 2, 2, -1]);
   const segPos = marchingSquaresSegments(cellPos, 2, 0.0);
